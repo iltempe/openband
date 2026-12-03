@@ -2,6 +2,11 @@
 
 All notable changes to OpenBand. The v0.2 work follows [docs/SPEC.md](docs/SPEC.md).
 
+## v0.7.25 "Faders that move"
+
+- **Fixed: mixer faders didn't move** (#23). The fader was only 18 px tall inside its column: the range inputs' general style (18 px high) won over the fader's own, so the track was invisible and any drag or click sent the channel to −∞. Now the fader fills its column (174 px at 1080p): drag the cap, click on the track, double-click for 0 dB, as intended in v0.7.24.
+- Tests: a new end-to-end check drags the cap with the mouse in Chrome: down 30 % of the fader moves the volume from 0.80 to 0.50, and a click near the top raises it to 0.94. The earlier checks set the volume from code, so they missed it.
+
 ## v0.7.24 "Your issues"
 
 Everything that was open on GitHub, in one release.

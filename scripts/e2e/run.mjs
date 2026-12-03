@@ -2024,6 +2024,42 @@ tests.manyStretched = async () => {
   }
 };
 
+// Issue #23: a mixer fader moves with the mouse (it was 18px tall, so any drag sent it to −∞).
+tests.faderDrag = async () => {
+  const srv = await server({ OPENBAND_NO_UPDATE_CHECK: '1' });
+  const b = await launch();
+  try {
+    const p = await (await b.createBrowserContext()).newPage();
+    await p.setViewport({ width: 1920, height: 1080 });
+    await p.goto(`${URL}?debug`, { waitUntil: 'networkidle0' });
+    await p.evaluate(() => document.querySelector('.welcome-choice').click());
+    await p.waitForSelector('.t-play.on', { timeout: 5000 });
+    await p.evaluate(() => window.openband.useStore.getState().set({ bottom: 'mixer' }));
+    await p.waitForSelector('.strip .vfader');
+    const vol = () => p.evaluate(() => window.openband.useStore.getState().project.tracks[0].volume);
+    const box = await p.evaluate(() => {
+      const r = document.querySelector('.strip .vfader').getBoundingClientRect();
+      return { x: r.x, y: r.y, w: r.width, h: r.height };
+    });
+    const v0 = await vol();
+    const x = box.x + box.w / 2;
+    const y0 = box.y + box.h * (1 - v0);
+    await p.mouse.move(x, y0);
+    await p.mouse.down();
+    for (let i = 1; i <= 10; i++) await p.mouse.move(x, y0 + (i * box.h * 0.3) / 10);
+    await p.mouse.up();
+    const v1 = await vol();
+    await p.mouse.click(x, box.y + box.h * 0.1);
+    const v2 = await vol();
+    check(box.h > 100, `the fader is as tall as its column (${Math.round(box.h)} px)`);
+    check(Math.abs(v1 - (v0 - 0.3)) < 0.06, `dragging the cap down 30 % of the fader moves it from ${v0} to ${v1.toFixed(2)} (not to −∞)`);
+    check(v2 > 0.8, `clicking near the top raises it (${v2.toFixed(2)})`);
+  } finally {
+    await b.close();
+    srv.kill();
+  }
+};
+
 // Issues #16 and #17: a group bus (its fader and mute act on what goes into it, solo goes through it) and
 // a reverb return (sends to it), the same live and in the export.
 tests.busses = async () => {

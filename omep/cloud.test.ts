@@ -27,9 +27,12 @@ const SONG = {
   intent: { text: 'warm indie pop' },
 };
 
+/** The test's environment without any real provider key the machine may have (they'd change the answers). */
+const withoutKeys = () => Object.fromEntries(Object.entries(process.env).filter(([k]) => !(k in KEYS) && !/API_KEY$|_TOKEN$/.test(k)));
+
 async function engine(provider: string, extra: string[] = [], env: Record<string, string> = KEYS) {
   const c = new Client({ name: 't', version: '1' });
-  await c.connect(new StdioClientTransport({ command: process.execPath, args: [ENGINE, '--provider', provider, '--base', base, ...extra], env: { ...process.env, ...env } as Record<string, string>, stderr: 'ignore' }));
+  await c.connect(new StdioClientTransport({ command: process.execPath, args: [ENGINE, '--provider', provider, '--base', base, ...extra], env: { ...withoutKeys(), ...env } as Record<string, string>, stderr: 'ignore' }));
   const call = async (name: string, args: Record<string, unknown>) => {
     const r = (await c.callTool({ name, arguments: args })) as { isError?: boolean; content: { text: string }[]; structuredContent?: Record<string, unknown> };
     return r;

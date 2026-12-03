@@ -1546,11 +1546,14 @@ input[type='range']::-moz-range-thumb {
   background: var(--well);
   box-shadow: inset 0 0 0 1px var(--line);
 }
-.vfader {
+/* input[type='range'] sets a height of 18px and is more specific than .vfader: without the type here
+   the fader stayed 18px tall, so any drag sent it to −∞ (issue #23). */
+input[type='range'].vfader {
   writing-mode: vertical-lr;
   direction: rtl;
   width: 30px;
   height: auto;
+  align-self: stretch;
   cursor: ns-resize;
 }
 input.vfader::-webkit-slider-runnable-track {
