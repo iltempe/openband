@@ -6204,6 +6204,9 @@ div.ca-steps {
 }
 .wav-export-body {
   padding: 0 16px 16px;
+  /* A dialog taller than the window (Audio & MIDI) scrolls, so its buttons stay reachable. */
+  overflow-y: auto;
+  min-height: 0;
 }
 .wav-export-body .row {
   display: flex;
