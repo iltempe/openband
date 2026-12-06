@@ -342,3 +342,42 @@ describe('DAWproject import: a channel EQ with nothing to do (issue #18)', () =>
     expect(t.fx?.eq.on ?? false).toBe(false);
   });
 });
+
+describe('DAWproject import: Cubase-style trims, groups and FX channels (issues #27, #28, #29)', () => {
+  // 120 BPM: 1 beat = 0.5 s. A 20 s recording (40 beats) on each track, trimmed as Cubase writes it: an outer clip
+  // whose playStart and duration cut the inner clip that holds the whole file.
+  const wav = new Uint8Array([82, 73, 70, 70]);
+  const tracks = Array.from({ length: 20 }, (_, i) => i + 1);
+  const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<Project version="1.0"><Application name="Cubase" version="14"/>
+<Transport><Tempo unit="bpm" value="120"/><TimeSignature numerator="4" denominator="4"/></Transport>
+<Structure>
+${tracks.map((i) => `  <Track contentType="audio" id="t${i}" name="Track ${i}"><Channel role="regular" id="c${i}" destination="${i <= 2 ? 'grp' : 'm'}"><Volume unit="decibel" value="0"/>${i === 1 ? '<Sends><Send destination="fx" type="post"><Volume unit="linear" value="0.5"/></Send></Sends>' : ''}</Channel></Track>`).join('\n')}
+  <Channel role="submix" id="grp" name="Drums Group" destination="m"><Volume unit="decibel" value="-6"/></Channel>
+  <Channel role="effect" id="fx" name="FX 1-REVerence" destination="m"><Devices><Vst3Plugin deviceName="REVerence" deviceRole="audioFX" id="rv"/></Devices><Volume unit="decibel" value="0"/></Channel>
+  <Channel role="master" id="m"><Volume unit="decibel" value="0"/></Channel>
+</Structure>
+<Arrangement id="a"><Lanes timeUnit="beats" id="l">
+${tracks.map((i) => `  <Lanes track="t${i}" id="l${i}"><Clips id="cl${i}">
+    <Clip time="${i === 16 ? 2 : 8}" duration="${i === 16 ? 4 : 8}" playStart="${i === 16 ? 12 : 16}" contentTimeUnit="beats" name="Take ${i}">
+      <Clips id="in${i}"><Clip time="0" duration="40" playStart="0" contentTimeUnit="seconds"><Audio channels="2" duration="20" sampleRate="48000" id="au${i}"><File path="audio/take${i}.wav"/></Audio></Clip></Clips>
+    </Clip></Clips></Lanes>`).join('\n')}
+</Lanes></Arrangement></Project>`;
+  const files: Record<string, Uint8Array> = { 'project.xml': new TextEncoder().encode(xml) };
+  for (const i of tracks) files[`audio/take${i}.wav`] = wav;
+  let p: Project;
+  beforeAll(() => void (p = dawprojectToProject(zipSync(files)).project));
+
+  it('a trimmed clip keeps only what was left, where it was (#29)', () => {
+    const r = p.regions.find((x) => x.trackId === p.tracks.find((t) => t.name === 'Track 1')!.id)!;
+    // Outer clip at beat 8 for 8 beats, from beat 16 of its content: 8 s into the file.
+    expect([r.start, r.length, r.audio!.offset]).toEqual([8, 8, 8]);
+  });
+
+  it('no clip starts before the song (#28): a long trimmed head is cut, not moved before bar 1', () => {
+    expect(p.regions.every((r) => r.start >= 0)).toBe(true);
+    const r = p.regions.find((x) => x.trackId === p.tracks.find((t) => t.name === 'Track 16')!.id)!;
+    expect([r.start, r.length, r.audio!.offset]).toEqual([2, 4, 6]);
+    expect(p.regions).toHaveLength(20);
+  });
+});

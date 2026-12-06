@@ -387,29 +387,46 @@ export function dawprojectToProject(zip: Uint8Array, installed: NativePluginInfo
     return out.sort((a, b) => a.start - b.start || a.pitch - b.pitch);
   };
 
-  /** One clip (possibly with nested clips) on a track; `offset` is where its timeline starts, in beats. */
-  const clipToRegions = (clip: Element, track: Track, timeToBeats: (v: number) => number, offset: number) => {
+  /**
+   * One clip (possibly with nested clips) on a track; `offset` is where its timeline starts, in beats.
+   * `win` is the part of the song the clips around it show (issue #29): a trimmed clip in Cubase or Bitwig is an
+   * outer clip whose playStart and duration cut the inner one, so what lies outside is not imported.
+   */
+  const clipToRegions = (clip: Element, track: Track, timeToBeats: (v: number) => number, offset: number, win: { from: number; to: number } = { from: 0, to: Infinity }, outerName?: string) => {
     const start = offset + timeToBeats(num(clip, 'time', 0));
     const duration = timeToBeats(num(clip, 'duration', 4));
+    /** [start, start+len) cut to the window and to the song's start: how much was cut at the head, or null when nothing is left. */
+    const crop = (s: number, len: number) => {
+      const from = Math.max(s, win.from, 0);
+      const to = Math.min(s + len, win.to);
+      return to - from > 1e-6 ? { start: from, length: to - from, head: from - s } : null;
+    };
     const contentUnit = attr(clip, 'contentTimeUnit');
     const contentToBeats = contentUnit === 'seconds' ? (v: number) => v / spb : contentUnit === 'beats' ? (v: number) => v : timeToBeats;
     const playStart = contentToBeats(num(clip, 'playStart', 0));
     const loopStart = num(clip, 'loopStart');
     const loopEnd = num(clip, 'loopEnd');
     const loop = Number.isFinite(loopStart) && Number.isFinite(loopEnd) ? { start: contentToBeats(loopStart), end: contentToBeats(loopEnd) } : null;
-    const name = attr(clip, 'name') ?? track.name;
+    const name = attr(clip, 'name') ?? outerName ?? track.name;
     if ((num(clip, 'fadeInTime', 0) || num(clip, 'fadeOutTime', 0)) > 0) report.items.push({ code: 'fade', track: track.name, detail: name });
     const notesEl = kid(clip, 'Notes');
     if (notesEl) {
-      const r: Region = { id: uid('rgn'), trackId: track.id, name, start: +start.toFixed(4), length: +Math.max(0.25, duration).toFixed(4), notes: notesOf(notesEl, contentToBeats, playStart, duration, loop && loop.end - loop.start < duration ? loop : null) };
       if (track.kind === 'audio') return report.items.push({ code: 'automation', track: track.name, detail: 'notes on an audio track skipped' });
+      const c = crop(start, Math.max(0.25, duration));
+      if (!c) return;
+      const notes = notesOf(notesEl, contentToBeats, playStart, duration, loop && loop.end - loop.start < duration ? loop : null)
+        .filter((n) => n.start >= c.head - 1e-9 && n.start < c.head + c.length - 1e-9)
+        .map((n) => ({ ...n, start: +(n.start - c.head).toFixed(4), duration: +Math.min(n.duration, c.head + c.length - n.start).toFixed(4) }));
+      const r: Region = { id: uid('rgn'), trackId: track.id, name, start: +c.start.toFixed(4), length: +c.length.toFixed(4), notes };
       p.regions.push(r);
       return;
     }
     const nested = kid(clip, 'Clips');
     if (nested) {
       // An inner timeline (Bitwig audio clips): its times are relative to the clip's content start.
-      for (const c of kids(nested, 'Clip')) clipToRegions(c, track, contentToBeats, start - playStart);
+      const inner = { from: Math.max(win.from, start), to: Math.min(win.to, start + duration) };
+      if (inner.to - inner.from <= 1e-6) return;
+      for (const c of kids(nested, 'Clip')) clipToRegions(c, track, contentToBeats, start - playStart, inner, name);
       return;
     }
     const warps = kid(clip, 'Warps');
@@ -443,7 +460,13 @@ export function dawprojectToProject(zip: Uint8Array, installed: NativePluginInfo
           offsetSec = toSec(a.c) + (playStart - tToBeats(a.t)) * spb * ratio;
         }
       }
-      p.regions.push({ id: uid('rgn'), trackId: track.id, name, start: +start.toFixed(4), length: +Math.max(0.25, duration).toFixed(4), notes: [], audio: { sampleId: ref, offset: +Math.max(0, offsetSec).toFixed(4), gain: 1, ...(stretch ? { stretch } : {}) } });
+      // File seconds per beat of the song: a stretched clip goes through its file at 1/ratio the speed.
+      const fileSecPerBeat = spb / (stretch?.ratio ?? 1);
+      // Content before the file's start (a negative offset) is silence: the clip starts later instead.
+      const before = offsetSec < 0 ? -offsetSec / fileSecPerBeat : 0;
+      const c = crop(start + before, Math.max(0.25, duration) - before);
+      if (!c) return;
+      p.regions.push({ id: uid('rgn'), trackId: track.id, name, start: +c.start.toFixed(4), length: +c.length.toFixed(4), notes: [], audio: { sampleId: ref, offset: +Math.max(0, offsetSec + (c.start - start) * fileSecPerBeat).toFixed(4), gain: 1, ...(stretch ? { stretch } : {}) } });
       return;
     }
     if (kid(clip, 'Video')) report.items.push({ code: 'video', track: track.name });
