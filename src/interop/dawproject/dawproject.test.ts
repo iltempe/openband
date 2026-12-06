@@ -380,4 +380,17 @@ ${tracks.map((i) => `  <Lanes track="t${i}" id="l${i}"><Clips id="cl${i}">
     expect([r.start, r.length, r.audio!.offset]).toEqual([2, 4, 6]);
     expect(p.regions).toHaveLength(20);
   });
+
+  it('group and FX channels written as bare channels become a group bus and a return (#27)', () => {
+    const group = p.tracks.find((t) => t.name === 'Drums Group')!;
+    const fx = p.tracks.find((t) => t.name === 'FX 1-REVerence')!;
+    expect(group.kind).toBe('bus');
+    expect(fx).toMatchObject({ kind: 'bus', busFx: 'reverb' });
+    expect(group.volume).toBeCloseTo(0.8 * Math.pow(10, -6 / 20), 3);
+    const t1 = p.tracks.find((t) => t.name === 'Track 1')!;
+    expect(t1.output).toBe(group.id);
+    expect(p.tracks.find((t) => t.name === 'Track 2')!.output).toBe(group.id);
+    expect(p.tracks.find((t) => t.name === 'Track 3')!.output).toBeUndefined();
+    expect(t1.sends).toEqual([{ to: fx.id, level: 0.5 }]);
+  });
 });

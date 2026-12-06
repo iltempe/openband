@@ -182,7 +182,15 @@ export function dawprojectToProject(zip: Uint8Array, installed: NativePluginInfo
   let masterChannel: Element | null = null;
   const walk = (el: Element, path: string[], parent?: string) => {
     if (el.tagName === 'Channel') {
-      if (attr(el, 'role') === 'master') masterChannel = el;
+      // Issue #27: Cubase writes group and FX channels as bare channels of the structure, as it does the master.
+      const role = attr(el, 'role');
+      const name = attr(el, 'name') ?? (role === 'effect' ? 'FX' : 'Group');
+      if (role === 'master') masterChannel = el;
+      else if (role === 'effect' && STUDIO_RETURNS[attr(el, 'id') ?? '']) returns.set(attr(el, 'id') ?? '', name);
+      else if (role === 'effect') {
+        returns.set(attr(el, 'id') ?? '', name);
+        infos.push({ el, channel: el, name, path, bus: 'return', parent });
+      } else if (role === 'submix') infos.push({ el, channel: el, name, path, bus: 'group', parent });
       return;
     }
     if (el.tagName !== 'Track') return;
@@ -204,6 +212,8 @@ export function dawprojectToProject(zip: Uint8Array, installed: NativePluginInfo
         infos.push({ el, channel: ch, name, path, bus: 'group', parent });
         inner = attr(ch, 'id') ?? parent;
       } else report.items.push({ code: 'group', detail: name });
+    } else if (!ch && (attr(el, 'contentType') ?? '').split(/\s+/).includes('tracks')) {
+      // Cubase's empty mixer folders ("Input/Output", "Group Tracks", "FX Channels"): nothing to import.
     } else infos.push({ el, channel: ch, name, path, parent });
     for (const c of children) walk(c, [...path, name], inner);
   };
