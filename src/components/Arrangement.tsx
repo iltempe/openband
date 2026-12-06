@@ -342,6 +342,11 @@ const TrackRow = memo(function TrackRow({ track, regions }: { track: Track; regi
 
 function TrackHeader({ track, selected }: { track: Track; selected: boolean }) {
   const set = useStore((s) => s.set);
+  // Issue #30: a track selected elsewhere (its strip in the mixer) comes into view here.
+  const headerRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (selected) headerRef.current?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+  }, [selected]);
   const commit = useStore((s) => s.commit);
   const [renaming, setRenaming] = useState(false);
   const t = useT();
@@ -350,7 +355,7 @@ function TrackHeader({ track, selected }: { track: Track; selected: boolean }) {
     commit((d) => fn(d.tracks.find((t) => t.id === track.id)!), { history });
 
   return (
-    <div className={`track-header ${selected ? 'selected' : ''}`} onPointerDown={() => set({ selectedTrackId: track.id })}>
+    <div ref={headerRef} className={`track-header ${selected ? 'selected' : ''}`} onPointerDown={() => set({ selectedTrackId: track.id })}>
       <div className="th-color" />
       <div className="th-icon">{track.kind === 'drums' ? <I.DrumIcon /> : track.kind === 'audio' ? <I.Wave /> : track.kind === 'bus' ? <span className="th-bus">⇶</span> : <I.KeysIcon />}</div>
       <div className="th-main">

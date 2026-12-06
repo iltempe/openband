@@ -2148,6 +2148,60 @@ tests.drumMidiMap = async () => {
   }
 };
 
+// Issue #30: the track selected in the arrangement is the strip selected in the mixer, and back.
+tests.selectionSync = async () => {
+  const srv = await server({ OPENBAND_NO_UPDATE_CHECK: '1' });
+  const b = await launch();
+  try {
+    const p = await (await b.createBrowserContext()).newPage();
+    await p.setViewport({ width: 1920, height: 1080 });
+    await p.goto(`${URL}?debug`, { waitUntil: 'networkidle0' });
+    await p.evaluate(() => document.querySelector('.welcome-choice').click());
+    await p.waitForSelector('.t-play.on', { timeout: 5000 });
+    await p.evaluate(async () => {
+      const { commands, useStore } = window.openband;
+      await commands.transport({ action: 'stop' });
+      for (let i = 0; i < 12; i++) await commands.add_track({ kind: 'instrument', name: `Syn ${i + 1}` });
+      useStore.getState().set({ bottom: 'mixer' });
+    });
+    await p.waitForSelector('.strip .vfader');
+    const state = () =>
+      p.evaluate(() => {
+        const s = document.querySelector('.strip.selected')?.getBoundingClientRect();
+        const box = document.querySelector('.mixer-strips').getBoundingClientRect();
+        return {
+          header: document.querySelector('.track-header.selected')?.textContent ?? '',
+          strip: document.querySelector('.strip.selected .strip-name')?.textContent ?? '',
+          stripInView: !!s && s.left >= box.left - 1 && s.right <= box.right + 1,
+        };
+      });
+    // A click on the third header in the arrangement…
+    const header = (await p.$$('.track-header'))[2];
+    const hText = await header.evaluate((e) => e.textContent);
+    await header.click({ offset: { x: 60, y: 10 } });
+    const a = await state();
+    check(!!a.strip && hText.includes(a.strip), `arrangement → mixer: the strip selected is "${a.strip}"`);
+    // …and a click on the last strip in the mixer.
+    const strips = await p.$$('.mixer-strips .strip');
+    const last = strips[strips.length - 1];
+    await last.evaluate((e) => e.scrollIntoView({ inline: 'nearest' }));
+    const sName = await last.evaluate((e) => e.querySelector('.strip-name').textContent);
+    const bb = await last.boundingBox();
+    await p.mouse.click(bb.x + bb.width / 2, bb.y + bb.height - 8);
+    const c = await state();
+    check(c.strip === sName && c.header.includes(sName), `mixer → arrangement: the header selected is "${sName}"`);
+    // Back in the arrangement: the first track, whose strip is now scrolled out of the mixer, comes into view.
+    await (await p.$$('.track-header'))[0].click({ offset: { x: 60, y: 10 } });
+    await new Promise((res) => setTimeout(res, 300));
+    const d = await state();
+    check(d.stripInView, `the selected strip is scrolled into view in the mixer (${d.strip})`);
+    if (process.env.OPENBAND_SHOTS) await p.screenshot({ path: path.join(process.env.OPENBAND_SHOTS, 'selection-sync.png') });
+  } finally {
+    await b.close();
+    srv.kill();
+  }
+};
+
 // Issue #23: a mixer fader moves with the mouse (it was 18px tall, so any drag sent it to −∞).
 tests.faderDrag = async () => {
   const srv = await server({ OPENBAND_NO_UPDATE_CHECK: '1' });

@@ -1,4 +1,4 @@
-import { useRef, type CSSProperties } from 'react';
+import { useEffect, useRef, type CSSProperties } from 'react';
 import { MasterChainPanel } from './MasterChain';
 import { RoleSelect } from './Pilot';
 import type { Track } from '../types';
@@ -158,8 +158,13 @@ function Strip({ track }: { track: Track }) {
   const selected = useStore((s) => s.selectedTrackId === track.id);
   const set = useStore((s) => s.set);
   const t = useT();
+  // Issue #30: the track selected in the arrangement is the strip selected here, scrolled into view.
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (selected) ref.current?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+  }, [selected]);
   return (
-    <div className={`strip ${selected ? 'selected' : ''} ${track.kind === 'bus' ? 'bus' : ''}`} style={{ '--track': track.color } as CSSProperties} onPointerDown={() => set({ selectedTrackId: track.id })}>
+    <div ref={ref} aria-selected={selected} className={`strip ${selected ? 'selected' : ''} ${track.kind === 'bus' ? 'bus' : ''}`} style={{ '--track': track.color } as CSSProperties} onPointerDown={() => set({ selectedTrackId: track.id })}>
       <div className="strip-knobs">
         <Knob label={t('sc.pan')} size={26} value={track.pan} min={-1} max={1} bipolar defaultValue={0} onStart={checkpoint} onChange={(v) => update((t) => void (t.pan = v))} format={() => ''} />
         {!track.busFx && (
