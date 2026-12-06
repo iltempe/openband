@@ -11,6 +11,8 @@ export interface MidiSource {
   exclude?: string;
   /** What no track claims goes to the selected track (default); a plugin's notes are dropped instead. */
   fallback?: boolean;
+  /** A keyboard or pad controller (Web MIDI): on drum tracks its notes go through the drum map (issue #25). */
+  hardware?: boolean;
 }
 
 export function routeMidi(tracks: Pick<Track, 'id' | 'kind' | 'midiIn'>[], selected: string | null | undefined, src: MidiSource): string[] {

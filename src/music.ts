@@ -65,6 +65,34 @@ export function findDrum(name: string): DrumPiece | undefined {
 
 export const drumByPitch = (pitch: number) => DRUM_PIECES.find((d) => d.pitch === pitch);
 
+/** The kit from the bottom of the drum editor to the top, as the pads are laid out (issue #25): kick … crash. */
+export const DRUM_PAD_ORDER: DrumPiece[] = [...DRUM_PIECES].reverse();
+
+/** How notes from a MIDI keyboard or pad controller play a drum track (issue #25). */
+export type DrumMidiMap = 'chromatic' | 'gm';
+export const DRUM_MIDI_MAP_KEY = 'openband.drumMidiMap';
+export const drumMidiMap = (): DrumMidiMap => {
+  try {
+    return localStorage.getItem(DRUM_MIDI_MAP_KEY) === 'gm' ? 'gm' : 'chromatic';
+  } catch {
+    return 'chromatic';
+  }
+};
+/** General MIDI drum notes the kit has no piece for: the closest piece. */
+const GM_NEAREST: Record<number, number> = { 35: 36, 40: 38, 41: 45, 43: 45, 44: 42, 47: 48, 52: 49, 53: 51, 55: 49, 57: 49, 59: 51 };
+/**
+ * The kit piece a note from a MIDI device plays. Chromatic (the default): C1 (note 36) and up play the pads in
+ * order, kick to crash, as they sit from the bottom of the drum editor to the top. General MIDI: the GM drum
+ * map, with the GM notes the kit lacks on the closest piece. Anything else plays what it played before.
+ */
+export function drumPitchFromMidi(pitch: number, map: DrumMidiMap = drumMidiMap()): number {
+  if (map === 'chromatic') {
+    const i = pitch - 36;
+    if (i >= 0 && i < DRUM_PAD_ORDER.length) return DRUM_PAD_ORDER[i].pitch;
+  }
+  return drumByPitch(pitch) ? pitch : (GM_NEAREST[pitch] ?? pitch);
+}
+
 // ---------- Chords ----------
 
 const CHORD_QUALITIES: [RegExp, number[]][] = [

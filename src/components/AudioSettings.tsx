@@ -7,6 +7,7 @@ import { runCommand } from '../commands';
 import { useDevices, measureLatency } from '../firstRun';
 import { LATENCY_KEY, LATENCY_MODES, latencyMode, SAMPLE_RATE_KEY, SAMPLE_RATES, sampleRatePref, type LatencyMode, type SampleRatePref } from '../audio/context';
 import { studioRate } from '../audio/rate';
+import { DRUM_MIDI_MAP_KEY, drumMidiMap, type DrumMidiMap } from '../music';
 
 export const useAudioSettings = create<{ open: boolean }>(() => ({ open: false }));
 export const openAudioSettings = () => useAudioSettings.setState({ open: true });
@@ -17,6 +18,7 @@ export function AudioSettings() {
   const { midiInputs, latencyMs } = useDevices();
   const [mode, setMode] = useState<LatencyMode>(latencyMode);
   const [rate, setRate] = useState<SampleRatePref>(sampleRatePref);
+  const [drumMap, setDrumMap] = useState<DrumMidiMap>(drumMidiMap);
   useEffect(() => {
     if (open) measureLatency();
   }, [open]);
@@ -69,6 +71,26 @@ export function AudioSettings() {
           </p>
           <h4 className="au-h">{t('au.midi')}</h4>
           <ul className="au-midi">{midiInputs.length ? midiInputs.map((n) => <li key={n}>🎹 {n}</li>) : <li className="ca-note">{t('au.noMidi')}</li>}</ul>
+          <label className="mic-row">
+            <span>{t('au.drumMap')}</span>
+            <select
+              className="au-drum-map"
+              value={drumMap}
+              onChange={(e) => {
+                const v = e.target.value as DrumMidiMap;
+                setDrumMap(v);
+                try {
+                  localStorage.setItem(DRUM_MIDI_MAP_KEY, v);
+                } catch {
+                  // private mode: the default stays
+                }
+              }}
+            >
+              <option value="chromatic">{t('au.drumChromatic')}</option>
+              <option value="gm">{t('au.drumGm')}</option>
+            </select>
+          </label>
+          <p className="ca-note">{t('au.drumMapHint')}</p>
           <p className="ca-note">{t('au.channelsHint')}</p>
           <div className="row left">
             <button className="btn" onClick={() => void runCommand('map_midi_channels', {}, 'ui').then((r) => useStore.getState().notify(t('au.mapped', { n: (r as { tracks: unknown[] }).tracks.length })))}>

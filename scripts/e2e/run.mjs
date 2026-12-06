@@ -2104,6 +2104,50 @@ tests.mixerKnobs = async () => {
   }
 };
 
+// Issue #25: a MIDI keyboard on a drum track plays the pads in order from C1, and the pads sit in that order.
+tests.drumMidiMap = async () => {
+  const srv = await server({ OPENBAND_NO_UPDATE_CHECK: '1' });
+  const b = await launch();
+  try {
+    const p = await (await b.createBrowserContext()).newPage();
+    await p.setViewport({ width: 1920, height: 1080 });
+    await p.goto(`${URL}?debug`, { waitUntil: 'networkidle0' });
+    await p.evaluate(() => document.querySelector('.welcome-choice').click());
+    await p.waitForSelector('.t-play.on', { timeout: 5000 });
+    const r = await p.evaluate(async () => {
+      const { commands, useStore, midiInput } = window.openband;
+      await commands.transport({ action: 'stop' });
+      const id = (await commands.add_track({ kind: 'drums', name: 'Kit' })).track_id;
+      useStore.getState().set({ selectedTrackId: id, keyboardOpen: true });
+      await new Promise((res) => setTimeout(res, 200));
+      const pads = [...document.querySelectorAll('.pads .pad .pad-name')].map((e) => e.textContent);
+      const lit = [];
+      for (let n = 36; n < 47; n++) {
+        midiInput.liveNoteOn(n, 0.8, { channel: 1, device: 'Keys', hardware: true });
+        await new Promise((res) => setTimeout(res, 30));
+        lit.push(document.querySelector('.pads .pad.on .pad-name')?.textContent ?? '-');
+        midiInput.liveNoteOff(n, { channel: 1, device: 'Keys', hardware: true });
+      }
+      localStorage.setItem('openband.drumMidiMap', 'gm');
+      const gm = [];
+      for (const n of [36, 38, 40, 41, 42]) {
+        midiInput.liveNoteOn(n, 0.8, { channel: 1, device: 'Keys', hardware: true });
+        await new Promise((res) => setTimeout(res, 30));
+        gm.push(document.querySelector('.pads .pad.on .pad-name')?.textContent ?? '-');
+        midiInput.liveNoteOff(n, { channel: 1, device: 'Keys', hardware: true });
+      }
+      localStorage.removeItem('openband.drumMidiMap');
+      return { pads, lit, gm };
+    });
+    if (process.env.OPENBAND_SHOTS) await (await p.$('.typing')).screenshot({ path: path.join(process.env.OPENBAND_SHOTS, 'drum-pads.png') });
+    check(r.pads.length === 11 && r.pads[0] === r.lit[0] && r.lit.join() === r.pads.join(), `C1 to A#1 light the 11 pads in order, top left to bottom right (${r.lit.join(', ')})`);
+    check(r.gm.join() === [r.pads[0], r.pads[1], r.pads[1], r.pads[6], r.pads[4]].join(), `General MIDI: 36, 38, 40, 41, 42 play ${r.gm.join(', ')}`);
+  } finally {
+    await b.close();
+    srv.kill();
+  }
+};
+
 // Issue #23: a mixer fader moves with the mouse (it was 18px tall, so any drag sent it to −∞).
 tests.faderDrag = async () => {
   const srv = await server({ OPENBAND_NO_UPDATE_CHECK: '1' });

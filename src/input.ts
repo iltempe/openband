@@ -4,7 +4,7 @@ import { create } from 'zustand';
 import { setMidiInputs, useDevices } from './firstRun';
 import { nativeHooks } from './audio/native';
 import type { Note } from './types';
-import { BEATS_PER_BAR, uid } from './music';
+import { BEATS_PER_BAR, drumPitchFromMidi, uid } from './music';
 import { engine } from './audio/engine';
 import { getTrack, makeTrack, useStore } from './store';
 import { t } from './i18n';
@@ -149,12 +149,20 @@ function watchPhrase() {
 const held = new Map<string, string[]>();
 const heldKey = (pitch: number, src?: MidiSource) => `${src?.device ?? ''}|${src?.channel ?? 0}|${pitch}`;
 
+/** Issue #25: a MIDI keyboard on a drum track plays the kit through the drum map (chromatic from C1, or GM). */
+function devicePitch(pitch: number, targets: string[], src?: MidiSource) {
+  if (!src?.hardware) return pitch;
+  const track = getTrack(st().project, targets[0]);
+  return track?.kind === 'drums' ? drumPitchFromMidi(pitch) : pitch;
+}
+
 /** A note played live: from a MIDI device (src: its channel, its name) or the computer keyboard. */
-export function liveNoteOn(pitch: number, velocity = st().velocity, src?: MidiSource) {
+export function liveNoteOn(devPitch: number, velocity = st().velocity, src?: MidiSource) {
   const s = st();
   const targets = src ? routeMidi(s.project.tracks, s.selectedTrackId, src) : [s.selectedTrackId ?? s.project.tracks[0]?.id].filter((x): x is string => !!x);
   if (!targets.length) return;
-  held.set(heldKey(pitch, src), targets);
+  const pitch = devicePitch(devPitch, targets, src);
+  held.set(heldKey(devPitch, src), targets);
   const trackId = targets[0];
   phraseTrack = trackId;
   phrases.noteOn(pitch, velocity, phraseClock(), engine.heardPosition);
@@ -165,10 +173,11 @@ export function liveNoteOn(pitch: number, velocity = st().velocity, src?: MidiSo
   if (rec && targets.includes(rec.trackId)) rec.pending.set(pitch, { start: engine.heardPosition, velocity, pass: rec.pass });
 }
 
-export function liveNoteOff(pitch: number, src?: MidiSource) {
-  const key = heldKey(pitch, src);
+export function liveNoteOff(devPitch: number, src?: MidiSource) {
+  const key = heldKey(devPitch, src);
   const targets = held.get(key) ?? [st().selectedTrackId ?? st().project.tracks[0]?.id].filter((x): x is string => !!x);
   held.delete(key);
+  const pitch = devicePitch(devPitch, targets, src);
   for (const id of targets) engine.noteOff(id, pitch);
   phrases.noteOff(pitch, phraseClock());
   useLive.setState((s) => ({ active: s.active.filter((p) => p !== pitch) }));
@@ -219,7 +228,7 @@ export function initMidi() {
           input.onmidimessage = (e) => {
             const [status, d1, d2] = e.data ?? [];
             const cmd = status & 0xf0;
-            const src = { channel: (status & 0x0f) + 1, device: input.name ?? undefined };
+            const src = { channel: (status & 0x0f) + 1, device: input.name ?? undefined, hardware: true };
             if (cmd === 0x90 && d2 > 0) liveNoteOn(d1, d2 / 127, src);
             else if (cmd === 0x80 || (cmd === 0x90 && d2 === 0)) liveNoteOff(d1, src);
             // A pedal (CC64 by default, or the one learned) marks a flub while recording.
