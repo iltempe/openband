@@ -45,7 +45,7 @@ export function makeTrack(project: Project, kind: TrackKind, instrument?: string
     pan: 0,
     mute: false,
     solo: false,
-    reverb: kind === 'drums' ? 0.08 : kind === 'audio' ? 0.05 : kind === 'bus' ? 0 : 0.22,
+    reverb: kind === 'drums' ? 0.08 : kind === 'audio' || kind === 'bus' ? 0 : 0.22,
     delay: 0,
     cutoff: preset.cutoff,
   };

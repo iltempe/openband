@@ -164,7 +164,7 @@ function Strip({ track }: { track: Track }) {
         <Knob label={t('sc.pan')} size={26} value={track.pan} min={-1} max={1} bipolar defaultValue={0} onStart={checkpoint} onChange={(v) => update((t) => void (t.pan = v))} format={() => ''} />
         {!track.busFx && (
           <>
-            <Knob label={t('mix.rev')} size={26} value={track.reverb} color="#a78bfa" defaultValue={0.2} onStart={checkpoint} onChange={(v) => update((t) => void (t.reverb = v))} format={() => ''} />
+            <Knob label={t('mix.rev')} size={26} value={track.reverb} color="#a78bfa" defaultValue={track.kind === 'audio' ? 0 : 0.2} onStart={checkpoint} onChange={(v) => update((t) => void (t.reverb = v))} format={() => ''} />
         <Knob label={t('sc.echo')} size={26} value={track.delay} color="#22d3ee" defaultValue={0} onStart={checkpoint} onChange={(v) => update((t) => void (t.delay = v))} format={() => ''} />
           </>
         )}

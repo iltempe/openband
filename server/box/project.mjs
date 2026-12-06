@@ -18,7 +18,7 @@ export function emptyProject(name, bpm = 110) {
 }
 
 export function audioTrack(name) {
-  return { id: uid('trk'), name, kind: 'audio', instrument: 'audio', color: AUDIO_COLOR, volume: 0.8, pan: 0, mute: false, solo: false, reverb: 0.05, delay: 0, cutoff: 1 };
+  return { id: uid('trk'), name, kind: 'audio', instrument: 'audio', color: AUDIO_COLOR, volume: 0.8, pan: 0, mute: false, solo: false, reverb: 0, delay: 0, cutoff: 1 };
 }
 
 const sampleId = (data) => `smp_${crypto.createHash('sha256').update(data).digest('hex').slice(0, 16)}`;

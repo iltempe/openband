@@ -18,7 +18,7 @@ export function withOverdub(base: Project, o: { sampleId: string; name: string; 
   const p = structuredClone(base);
   const spb = 60 / p.bpm;
   const trackId = uid('trk');
-  p.tracks.push({ id: trackId, name: o.name, kind: 'audio', instrument: 'audio', color: AUDIO_COLOR, volume: 0.8, pan: 0, mute: false, solo: false, reverb: 0.05, delay: 0, cutoff: 1 } as Project['tracks'][number]);
+  p.tracks.push({ id: trackId, name: o.name, kind: 'audio', instrument: 'audio', color: AUDIO_COLOR, volume: 0.8, pan: 0, mute: false, solo: false, reverb: 0, delay: 0, cutoff: 1 } as Project['tracks'][number]);
   const late = o.latencyMs / 1000;
   p.regions.push({ id: uid('rgn'), trackId, name: o.name, start: o.startS / spb, length: (o.durationS - late) / spb, notes: [], audio: { sampleId: o.sampleId, offset: late, gain: 1 } });
   return { project: p, trackId };
