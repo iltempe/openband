@@ -37,7 +37,11 @@ export function Knob({ value, min = 0, max = 1, defaultValue, label, size = 56, 
   const angle = START + norm * SWEEP;
   const from = bipolar ? 0 : START;
   const c = size / 2;
-  const r = c - 5;
+  // Issue #24: the margins scale with the knob. With 5 px fixed, a 26 px mixer knob had a pointer of −2 px,
+  // which drew it on the other side of the centre: 180° away from its value.
+  const m = Math.min(5, size * 0.13);
+  const r = c - m;
+  const pointer = Math.max(r - 2 * m, r * 0.55);
 
   const onPointerDown = (e: React.PointerEvent) => {
     (e.target as Element).setPointerCapture(e.pointerId);
@@ -69,7 +73,7 @@ export function Knob({ value, min = 0, max = 1, defaultValue, label, size = 56, 
         aria-label={label}
         aria-valuenow={value}
       >
-        <circle cx={c} cy={c} r={r - 5} className="knob-body" />
+        <circle cx={c} cy={c} r={r - m} className="knob-body" />
         <path d={arc(c, c, r, START, START + SWEEP)} className="knob-track" />
         {Math.abs(angle - from) > 0.5 && (
           <path d={arc(c, c, r, Math.min(from, angle), Math.max(from, angle))} stroke={color} className="knob-value" />
@@ -77,8 +81,8 @@ export function Knob({ value, min = 0, max = 1, defaultValue, label, size = 56, 
         <line
           x1={c}
           y1={c}
-          x2={c + (r - 10) * Math.cos(((angle - 90) * Math.PI) / 180)}
-          y2={c + (r - 10) * Math.sin(((angle - 90) * Math.PI) / 180)}
+          x2={c + pointer * Math.cos(((angle - 90) * Math.PI) / 180)}
+          y2={c + pointer * Math.sin(((angle - 90) * Math.PI) / 180)}
           className="knob-pointer"
         />
       </svg>

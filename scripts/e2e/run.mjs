@@ -2068,6 +2068,42 @@ tests.clipBeforeStart = async () => {
   }
 };
 
+// Issue #24: the mixer's small knobs point at their value (they pointed 180° away: a negative pointer length).
+tests.mixerKnobs = async () => {
+  const srv = await server({ OPENBAND_NO_UPDATE_CHECK: '1' });
+  const b = await launch();
+  try {
+    const p = await (await b.createBrowserContext()).newPage();
+    await p.setViewport({ width: 1920, height: 1080 });
+    await p.goto(`${URL}?debug`, { waitUntil: 'networkidle0' });
+    await p.evaluate(() => document.querySelector('.welcome-choice').click());
+    await p.waitForSelector('.t-play.on', { timeout: 5000 });
+    await p.evaluate(async () => {
+      const { commands, useStore } = window.openband;
+      await commands.transport({ action: 'stop' });
+      const id = useStore.getState().project.tracks[0].id;
+      await commands.update_track({ track_id: id, pan: 0, reverb: 0, delay: 0 });
+      await commands.add_track({ kind: 'bus', name: 'Reverb', bus_effect: 'reverb' });
+      useStore.getState().set({ bottom: 'mixer', selectedTrackId: id });
+    });
+    await p.waitForSelector('.strip .strip-sends .knob');
+    const dirs = await p.evaluate(() =>
+      [...document.querySelector('.strip').querySelectorAll('.strip-knobs .knob, .strip-sends .knob')].map((k) => {
+        const l = k.querySelector('.knob-pointer');
+        const c = Number(k.querySelector('.knob-body').getAttribute('cx'));
+        return { label: k.querySelector('.knob-label').textContent, dx: Number(l.getAttribute('x2')) - c, dy: Number(l.getAttribute('y2')) - c };
+      }),
+    );
+    if (process.env.OPENBAND_SHOTS) await (await p.$('.strip')).screenshot({ path: path.join(process.env.OPENBAND_SHOTS, 'mixer-knobs.png') });
+    const [pan, ...rest] = dirs;
+    check(Math.abs(pan.dx) < 0.01 && pan.dy < -3, `a centred pan points up (dx ${pan.dx.toFixed(1)}, dy ${pan.dy.toFixed(1)})`);
+    check(rest.length === 3 && rest.every((k) => k.dx < -2 && k.dy > 2), `reverb, echo and the send at 0 point to the start of their ring, lower left (${rest.map((k) => `${k.label} ${k.dx.toFixed(1)},${k.dy.toFixed(1)}`).join('; ')})`);
+  } finally {
+    await b.close();
+    srv.kill();
+  }
+};
+
 // Issue #23: a mixer fader moves with the mouse (it was 18px tall, so any drag sent it to −∞).
 tests.faderDrag = async () => {
   const srv = await server({ OPENBAND_NO_UPDATE_CHECK: '1' });

@@ -1502,6 +1502,17 @@ input[type='range']::-moz-range-thumb {
 .strip-knobs .knob-readout {
   display: none;
 }
+/* Issue #24: strokes in proportion to the 22–26 px mixer knobs. */
+.strip-knobs .knob-track,
+.strip-knobs .knob-value,
+.strip-sends .knob-track,
+.strip-sends .knob-value {
+  stroke-width: 2.5;
+}
+.strip-knobs .knob-pointer,
+.strip-sends .knob-pointer {
+  stroke-width: 2;
+}
 .strip-knobs .knob-label {
   font-size: 9px;
   margin-top: 0;
