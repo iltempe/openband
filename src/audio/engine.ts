@@ -595,7 +595,12 @@ class AudioEngine {
     for (const region of p.regions) {
       if (this.frozen.has(region.trackId)) continue;
       if (region.audio) {
-        this.addAudioClip(region, p.bpm, audible.get(region.id) ?? []);
+        // Issue #28: a clip Tone refuses (a RangeError) must not stop the clips after it from being scheduled.
+        try {
+          this.addAudioClip(region, p.bpm, audible.get(region.id) ?? []);
+        } catch (e) {
+          console.warn('[openband] audio clip not scheduled:', region.name, e);
+        }
         continue;
       }
       const events: NoteEvent[] = region.notes
@@ -633,13 +638,15 @@ class AudioEngine {
     const base = clip.offset * processingOf(clip, bpm).factor;
     // One player per stretch that isn't covered by a clip on top of it (issue #11).
     for (const span of spans) {
-      const offset = base + (span.from - region.start) * spb;
-      const duration = Math.min((span.to - span.from) * spb, buffer.duration - offset);
-      if (duration <= 0) continue;
+      // Nothing before the song's start (issue #28): a clip that begins before bar 1 plays from there.
+      const from = Math.max(0, span.from);
+      const offset = base + (from - region.start) * spb;
+      const duration = Math.min((span.to - from) * spb, buffer.duration - offset);
+      if (!(duration > 0) || !(offset >= 0)) continue;
       const player = new Tone.Player({ url: new Tone.ToneAudioBuffer(buffer), fadeIn: 0.004, fadeOut: 0.01 });
       player.volume.value = clip.gain > 0 ? 20 * Math.log10(clip.gain) : -Infinity;
       player.connect(node.instrument.output);
-      player.sync().start(`${Math.round(span.from * transport().PPQ)}i`, offset, duration);
+      player.sync().start(`${Math.round(from * transport().PPQ)}i`, offset, duration);
       this.players.push(player);
     }
   }

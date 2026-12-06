@@ -2024,6 +2024,50 @@ tests.manyStretched = async () => {
   }
 };
 
+// Issue #28: a clip that starts before bar 1 (what a trimmed DAWproject clip became) made Tone throw a
+// RangeError, and every clip after it, on the tracks below, was never scheduled.
+tests.clipBeforeStart = async () => {
+  const srv = await server({ OPENBAND_NO_UPDATE_CHECK: '1' });
+  const b = await launch();
+  try {
+    const p = await (await b.createBrowserContext()).newPage();
+    const errors = [];
+    p.on('pageerror', (e) => errors.push(String(e)));
+    await p.goto(`${URL}?debug`, { waitUntil: 'networkidle0' });
+    await p.evaluate(() => document.querySelector('.welcome-choice').click());
+    await p.waitForSelector('.t-play.on', { timeout: 5000 });
+    const r = await p.evaluate(async () => {
+      const { commands, samples, engine, useStore } = window.openband;
+      await commands.new_project({ name: 'Early', bpm: 120, key: 'C' });
+      await commands.transport({ action: 'stop' });
+      const sr = 44100, n = sr * 4;
+      const dv = new DataView(new ArrayBuffer(44 + n * 2));
+      const w = (o, s) => [...s].forEach((c, i) => dv.setUint8(o + i, c.charCodeAt(0)));
+      w(0, 'RIFF'); dv.setUint32(4, 36 + n * 2, true); w(8, 'WAVEfmt '); dv.setUint32(16, 16, true); dv.setUint16(20, 1, true); dv.setUint16(22, 1, true);
+      dv.setUint32(24, sr, true); dv.setUint32(28, sr * 2, true); dv.setUint16(32, 2, true); dv.setUint16(34, 16, true); w(36, 'data'); dv.setUint32(40, n * 2, true);
+      for (let i = 0; i < n; i++) dv.setInt16(44 + i * 2, 8000 * Math.sin((2 * Math.PI * 220 * i) / sr), true);
+      const info = await samples.importSample(dv.buffer, 'tone.wav');
+      const N = 20;
+      for (let k = 0; k < N; k++) {
+        const track = (await commands.add_track({ kind: 'audio', name: `A${k}` })).track_id;
+        await commands.add_audio_region({ sample_id: info.id, track_id: track, start_bar: 1, length_bars: 1 });
+      }
+      // The 16th clip starts 2 beats before the song, as v0.7.25 imported a trimmed Cubase clip.
+      const s = useStore.getState();
+      const audio = s.project.regions.filter((x) => x.audio);
+      const bad = audio[15].id;
+      useStore.setState({ project: { ...s.project, regions: s.project.regions.map((x) => (x.id === bad ? { ...x, start: -2, length: 6 } : x)) } });
+      for (let i = 0; i < 50 && engine.players.length < N; i++) await new Promise((res) => setTimeout(res, 100));
+      return { players: engine.players.length, N };
+    });
+    check(r.players === r.N, `20 audio tracks, the 16th clip starting before bar 1: ${r.players} clips play (before: a RangeError and the rest unscheduled)`);
+    check(!errors.some((e) => /RangeError/.test(e)), `no RangeError (${errors.filter((e) => /RangeError/.test(e)).length})`);
+  } finally {
+    await b.close();
+    srv.kill();
+  }
+};
+
 // Issue #23: a mixer fader moves with the mouse (it was 18px tall, so any drag sent it to −∞).
 tests.faderDrag = async () => {
   const srv = await server({ OPENBAND_NO_UPDATE_CHECK: '1' });
