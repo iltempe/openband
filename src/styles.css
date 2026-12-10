@@ -781,6 +781,17 @@ input[type='range']::-moz-range-thumb {
   background: var(--cycle);
   color: #1a1407;
 }
+/* Issue #32: soloed or muted through a group — lit, but less than the button that was pressed. */
+.ms.solo.implied {
+  background: color-mix(in srgb, var(--cycle) 30%, var(--panel-3));
+  color: var(--cycle);
+  box-shadow: inset 0 0 0 1.5px var(--cycle);
+}
+.ms.mute.implied {
+  background: color-mix(in srgb, #3b82f6 30%, var(--panel-3));
+  color: #93c5fd;
+  box-shadow: inset 0 0 0 1.5px #3b82f6;
+}
 .th-delete {
   position: absolute;
   right: 6px;

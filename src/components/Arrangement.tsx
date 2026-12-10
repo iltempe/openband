@@ -17,6 +17,7 @@ import type { Region, Track } from '../types';
 import { useStore, projectEnd } from '../store';
 import { engine } from '../audio/engine';
 import { BEATS_PER_BAR, DRUM_PIECES, clamp, faderToVolume, uid, volumeToFader } from '../music';
+import { implied } from '../routing';
 import { findInstrument } from '../audio/instruments';
 import { revealIn, usePosition } from '../hooks';
 import { commands } from '../commands';
@@ -342,6 +343,9 @@ const TrackRow = memo(function TrackRow({ track, regions }: { track: Track; regi
 
 function TrackHeader({ track, selected }: { track: Track; selected: boolean }) {
   const set = useStore((s) => s.set);
+  // Issue #32: a track soloed (or muted) through its group shows it.
+  const soloBy = useStore((s) => implied(s.project).solo.has(track.id));
+  const muteBy = useStore((s) => implied(s.project).mute.has(track.id));
   // Issue #30: a track selected elsewhere (its strip in the mixer) comes into view here.
   const headerRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -396,10 +400,10 @@ function TrackHeader({ track, selected }: { track: Track; selected: boolean }) {
         />
       </div>
       <div className="th-btns">
-        <button className={`ms mute ${track.mute ? 'on' : ''}`} onClick={() => update((t) => void (t.mute = !t.mute))} title="Mute">
+        <button className={`ms mute ${track.mute ? 'on' : muteBy ? 'implied' : ''}`} onClick={() => update((t) => void (t.mute = !t.mute))} title={muteBy ? t('mix.impliedMute') : 'Mute'}>
           M
         </button>
-        <button className={`ms solo ${track.solo ? 'on' : ''}`} onClick={() => update((t) => void (t.solo = !t.solo))} title="Solo">
+        <button className={`ms solo ${track.solo ? 'on' : soloBy ? 'implied' : ''}`} onClick={() => update((t) => void (t.solo = !t.solo))} title={soloBy ? t('mix.impliedSolo') : 'Solo'}>
           S
         </button>
         <button

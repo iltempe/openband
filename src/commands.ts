@@ -15,7 +15,7 @@ import type { Rehearsal } from './types';
 // Bars are 1-based (bar 1 starts at beat 0); positions inside regions are in beats.
 import { listProjects, moveProject, openProject, storeStatus } from './storage/sync';
 import { channelMap } from './midiRouting';
-import { wouldLoop } from './routing';
+import { implied, wouldLoop } from './routing';
 import { quantizeNotes, moved as movedNotes } from './quantize';
 import type { Note, Project, Region, Track, TrackKind } from './types';
 import { markFirstExport } from './firstRun';
@@ -287,6 +287,9 @@ function summarize(p: Project, includeNotes = false) {
       pan: t.pan,
       mute: t.mute,
       solo: t.solo,
+      // Issue #32: soloed or silenced through a group, as the buttons show it.
+      ...(implied(p).solo.has(t.id) ? { solo_through_group: true } : {}),
+      ...(implied(p).mute.has(t.id) ? { muted_through_group: true } : {}),
       reverb: t.reverb,
       delay: t.delay,
       tone: t.cutoff,

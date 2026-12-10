@@ -3,7 +3,7 @@ import { MasterChainPanel } from './MasterChain';
 import { RoleSelect } from './Pilot';
 import type { Track } from '../types';
 import { makeTrack, useStore } from '../store';
-import { wouldLoop } from '../routing';
+import { implied, wouldLoop } from '../routing';
 import { engine } from '../audio/engine';
 import { revealIn, useFrame } from '../hooks';
 import { Knob } from './Knob';
@@ -157,6 +157,8 @@ function Strip({ track }: { track: Track }) {
   const update = useTrackUpdater(track.id);
   const checkpoint = useStore((s) => s.checkpoint);
   const selected = useStore((s) => s.selectedTrackId === track.id);
+  const soloBy = useStore((s) => implied(s.project).solo.has(track.id));
+  const muteBy = useStore((s) => implied(s.project).mute.has(track.id));
   const set = useStore((s) => s.set);
   const t = useT();
   // Issue #30: the track selected in the arrangement is the strip selected here, scrolled into view.
@@ -218,8 +220,8 @@ function Strip({ track }: { track: Track }) {
         />
       </div>
       <div className="strip-btns">
-        <button className={`ms mute ${track.mute ? 'on' : ''}`} onClick={() => update((t) => void (t.mute = !t.mute), true)}>M</button>
-        <button className={`ms solo ${track.solo ? 'on' : ''}`} onClick={() => update((t) => void (t.solo = !t.solo), true)}>S</button>
+        <button className={`ms mute ${track.mute ? 'on' : muteBy ? 'implied' : ''}`} title={muteBy ? t('mix.impliedMute') : undefined} onClick={() => update((t) => void (t.mute = !t.mute), true)}>M</button>
+        <button className={`ms solo ${track.solo ? 'on' : soloBy ? 'implied' : ''}`} title={soloBy ? t('mix.impliedSolo') : undefined} onClick={() => update((t) => void (t.solo = !t.solo), true)}>S</button>
         <button className={`ms polarity ${track.polarity ? 'on' : ''}`} title={t('mon.polarity')} onClick={() => update((tr) => void (tr.polarity ? delete tr.polarity : (tr.polarity = true)), true)}>
           Ø
         </button>

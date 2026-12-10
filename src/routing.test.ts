@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bussesOf, outputOf, routeOrder, soloOpen, wouldLoop } from "./routing";
+import { bussesOf, implied, outputOf, routeOrder, soloOpen, wouldLoop } from "./routing";
 import type { Track } from "./types";
 
 const tr = (
@@ -70,5 +70,43 @@ describe("busses and returns (issues #16, #17)", () => {
     expect(order.indexOf("l")).toBeLessThan(order.indexOf("gtrBus"));
     expect(order.indexOf("gtrBus")).toBeLessThan(order.indexOf("all"));
     expect(order.indexOf("l")).toBeLessThan(order.indexOf("verb"));
+  });
+});
+
+describe("solo and mute shown through groups (issue #32)", () => {
+  // Verse and Chorus → Lead Vox → All Vocals → master; Pad sends to a reverb only; Kick to the master.
+  const base = [
+    tr("verse", "audio", { output: "lead" }),
+    tr("chorus", "audio", { output: "lead" }),
+    tr("lead", "bus", { output: "allv" }),
+    tr("allv", "bus"),
+    tr("pad", "instrument", { sends: [{ to: "verb", level: 0.5 }] }),
+    tr("verb", "bus", { busFx: "reverb" }),
+    tr("kick", "drums"),
+  ];
+  const withFlag = (flag: "solo" | "mute", ...ids: string[]) => ({
+    tracks: base.map((t) => (ids.includes(t.id) ? { ...t, [flag]: true } : t)),
+  });
+  const sorted = (s: Set<string>) => [...s].sort();
+
+  it("soloing a group lights the tracks that go into it", () => {
+    expect(sorted(implied(withFlag("solo", "lead")).solo)).toEqual(["allv", "chorus", "verse"]);
+  });
+  it("soloing a group of groups lights the groups and their tracks", () => {
+    expect(sorted(implied(withFlag("solo", "allv")).solo)).toEqual(["chorus", "lead", "verse"]);
+  });
+  it("soloing a track lights the groups it goes through, not its neighbours", () => {
+    expect(sorted(implied(withFlag("solo", "verse")).solo)).toEqual(["allv", "lead"]);
+  });
+  it("sends are not groups: soloing a return lights nothing", () => {
+    expect(sorted(implied(withFlag("solo", "verb")).solo)).toEqual([]);
+  });
+  it("muting a group shows what goes into it as silent; un-soloing clears everything", () => {
+    expect(sorted(implied(withFlag("mute", "allv")).mute)).toEqual(["chorus", "lead", "verse"]);
+    const none = implied({ tracks: base });
+    expect(none.solo.size + none.mute.size).toBe(0);
+  });
+  it("a track pressed itself is not also implied", () => {
+    expect(sorted(implied(withFlag("solo", "lead", "verse")).solo)).toEqual(["allv", "chorus"]);
   });
 });

@@ -2289,6 +2289,67 @@ tests.stripNames = async () => {
   }
 };
 
+// Issue #32: soloing a group lights the solo of what goes into it (groups of groups too), soloing a track
+// lights its groups, in the mixer and in the arrangement; un-soloing clears them.
+tests.groupSolo = async () => {
+  const srv = await server({ OPENBAND_NO_UPDATE_CHECK: '1' });
+  const b = await launch();
+  try {
+    const p = await (await b.createBrowserContext()).newPage();
+    await p.setViewport({ width: 1920, height: 1080 });
+    await p.goto(`${URL}?debug`, { waitUntil: 'networkidle0' });
+    await p.evaluate(() => document.querySelector('.welcome-choice').click());
+    await p.waitForSelector('.t-play.on', { timeout: 5000 });
+    const ids = await p.evaluate(async () => {
+      const { commands, useStore } = window.openband;
+      await commands.transport({ action: 'stop' });
+      const add = async (o) => (await commands.add_track(o)).track_id;
+      const allv = await add({ kind: 'bus', name: 'All Vocals' });
+      const lead = await add({ kind: 'bus', name: 'Lead Vox' });
+      const verse = await add({ kind: 'audio', name: 'Verse Vocals' });
+      const chorus = await add({ kind: 'audio', name: 'Chorus Vocals' });
+      await commands.update_track({ track_id: lead, output: allv });
+      await commands.update_track({ track_id: verse, output: lead });
+      await commands.update_track({ track_id: chorus, output: lead });
+      useStore.getState().set({ bottom: 'mixer' });
+      return { allv, lead, verse, chorus };
+    });
+    await p.waitForSelector('.strip .vfader');
+    // Which tracks show their solo lit (pressed or through a group), in the mixer and in the arrangement.
+    const lit = () =>
+      p.evaluate(() => {
+        const names = (sel, name) => [...document.querySelectorAll(sel)].map((e) => e.closest(name)).map((e) => e.querySelector('.strip-name, .th-name')?.textContent?.trim()).sort().join(', ');
+        return {
+          mixer: names('.mixer-strips .ms.solo.implied', '.strip'),
+          arr: names('.track-header .ms.solo.implied', '.track-header'),
+        };
+      });
+    const solo = (id, on) => p.evaluate((id, on) => window.openband.commands.update_track({ track_id: id, solo: on }), id, on);
+    await solo(ids.allv, true);
+    await wait(150);
+    const a = await lit();
+    check(a.mixer === 'Chorus Vocals, Lead Vox, Verse Vocals' && a.arr === a.mixer, `solo "All Vocals": its group and tracks are lit (mixer: ${a.mixer}; arrangement: ${a.arr})`);
+    await solo(ids.allv, false);
+    await solo(ids.lead, true);
+    await wait(150);
+    const c = await lit();
+    check(c.mixer === 'All Vocals, Chorus Vocals, Verse Vocals' && c.arr === c.mixer, `solo "Lead Vox": its tracks and the group it goes into are lit (${c.mixer})`);
+    if (process.env.OPENBAND_SHOTS) await p.screenshot({ path: path.join(process.env.OPENBAND_SHOTS, 'group-solo.png') });
+    await solo(ids.lead, false);
+    await solo(ids.verse, true);
+    await wait(150);
+    const d = await lit();
+    check(d.mixer === 'All Vocals, Lead Vox' && d.arr === d.mixer, `solo "Verse Vocals": the groups it goes through are lit (${d.mixer})`);
+    await solo(ids.verse, false);
+    await wait(150);
+    const e = await lit();
+    check(!e.mixer && !e.arr, 'un-soloing clears them all');
+  } finally {
+    await b.close();
+    srv.kill();
+  }
+};
+
 // Issue #23: a mixer fader moves with the mouse (it was 18px tall, so any drag sent it to −∞).
 tests.faderDrag = async () => {
   const srv = await server({ OPENBAND_NO_UPDATE_CHECK: '1' });

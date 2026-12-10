@@ -85,6 +85,55 @@ export function soloOpen(p: P): Set<string> | null {
   return open;
 }
 
+/** The group busses a track's channel goes through, output after output, to the master (no sends). */
+function outputChain(p: P, t: Track): string[] {
+  const out: string[] = [];
+  for (let id = outputOf(p, t); id && !out.includes(id); ) {
+    out.push(id);
+    const b = p.tracks.find((x) => x.id === id);
+    id = b ? outputOf(p, b) : null;
+  }
+  return out;
+}
+
+export interface Implied {
+  /** Not soloed itself, but shown soloed: it goes into a soloed group, or a soloed track goes into it. */
+  solo: Set<string>;
+  /** Not muted itself, but silent: a group it goes into is muted. */
+  mute: Set<string>;
+}
+
+const impliedCache = new WeakMap<Track[], Implied>();
+
+/**
+ * Issue #32: solo and mute as a console shows them through groups (outputs, not sends). Soloing a group
+ * lights the solo of every track and group that goes into it, at any depth; soloing a track lights the
+ * groups it goes through. The sound already works this way (soloOpen): this is what the buttons show.
+ * Cached per tracks array, so every strip and header can ask.
+ */
+export function implied(p: P): Implied {
+  const hit = impliedCache.get(p.tracks);
+  if (hit) return hit;
+  const solo = new Set<string>();
+  const mute = new Set<string>();
+  for (const t of p.tracks) {
+    const chain = outputChain(p, t);
+    if (t.solo) for (const b of chain) solo.add(b);
+    for (const b of chain) {
+      const bus = p.tracks.find((x) => x.id === b);
+      if (bus?.solo) solo.add(t.id);
+      if (bus?.mute) mute.add(t.id);
+    }
+  }
+  for (const t of p.tracks) {
+    if (t.solo) solo.delete(t.id);
+    if (t.mute) mute.delete(t.id);
+  }
+  const r = { solo, mute };
+  impliedCache.set(p.tracks, r);
+  return r;
+}
+
 /** Tracks in the order their sound can be built: every bus after what goes into it. */
 export function routeOrder(p: P): Track[] {
   const done = new Set<string>();
