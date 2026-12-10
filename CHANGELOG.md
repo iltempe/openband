@@ -2,6 +2,17 @@
 
 All notable changes to OpenBand. The v0.2 work follows [docs/SPEC.md](docs/SPEC.md).
 
+## v0.7.27 "Your issues, mixed"
+
+Everything open on GitHub (#31–#34), in one release, all about the mixer.
+
+- **The arrangement stays in place with many tracks and the mixer open** (#31): past about 16 tracks, selecting a track with the mixer open slid the whole studio sideways, until the arrangement was gone. The mixer was as wide as all its strips put together, wider than the window, and bringing the selected strip into view (#30) scrolled the page itself. The mixer now stays inside the bottom panel and its strips scroll there, keeping at least half of it; the master chain wraps beside them. Selecting a track only scrolls the track list and the strips.
+- **Every mixer strip shows its track's name** (#33): the name was there, but with many returns (each adds a send knob to every strip, as in a Cubase import with several FX channels) or a short window, the strip was taller than the panel and its bottom (the fader's foot, M/S and the name) was cut off. The part above the fader now gives way and scrolls; the fader, M/S/Ø and a name plate under them always show. Hover the plate for a long name.
+- **Faders go up to +6 dB** (#34): they stopped at +1.9 dB. Every fader and volume control (mixer, master, track headers, toolbar, Smart Controls) now goes from −∞ to +6 dB, with 0 dB three quarters of the way up, as on a console, so the range around 0 dB is finer than before. Songs sound exactly as they did: a volume keeps its meaning, only the top is higher. For AIs: `update_track` and `set_master_volume` take a volume up to 1.6 (+6 dB; 0.8 is still 0 dB), and so do volume automation and DAWproject import (a Cubase fader at +6 dB came in at +1.9).
+- **Soloing a group shows its tracks soloed** (#32): the sound already went through groups, but the buttons didn't show it. Solo a group and the solo of every track and group going into it lights up, at any depth (*All Vocals* lights *Lead Vox* and its vocals); solo a track or a group and the groups it goes through light up; mute a group and what goes into it shows as muted. They show as an outlined **S** or **M**, in the mixer and in the arrangement, beside the full one you pressed. Un-soloing clears them. Groups only: a reverb or echo return doesn't light the tracks that send to it. For AIs: `get_project` marks such tracks `solo_through_group` / `muted_through_group`.
+- Not done: the implied solo and mute are only shown, not stored on the tracks (pressing an outlined S solos that track on its own as before). Checked against the reporter's screenshots and descriptions, not against the reporter's project.
+- Tests: unit tests for the fader taper (0 dB at 0.75, +6.02 dB at the top, round trips) and for solo and mute through groups of groups, sends excluded. **e2e** in Chrome: with 27 tracks and the mixer open, selecting tracks 17, 21 and 27 scrolls nothing but the track list and the strips, and the mixer fits in its panel; with 6 returns (72 send knobs) all 13 strips show their name, M/S and a fader of at least 60 px at 1920×1046 and at 1366×768; clicking the top of a fader reads +6.0 dB and dragging 30 % of its travel still moves it by 30 %; soloing *All Vocals*, *Lead Vox* and *Verse Vocals* lights the expected strips and headers, and un-soloing clears them.
+
 ## v0.7.26 "Your issues, again"
 
 Everything open on GitHub (#24–#30), in one release.
