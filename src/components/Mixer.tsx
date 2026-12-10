@@ -5,7 +5,7 @@ import type { Track } from '../types';
 import { makeTrack, useStore } from '../store';
 import { wouldLoop } from '../routing';
 import { engine } from '../audio/engine';
-import { useFrame } from '../hooks';
+import { revealIn, useFrame } from '../hooks';
 import { Knob } from './Knob';
 import { useTrackUpdater } from './SmartControls';
 import { runAnalysis } from './AnalysisPanel';
@@ -161,7 +161,7 @@ function Strip({ track }: { track: Track }) {
   // Issue #30: the track selected in the arrangement is the strip selected here, scrolled into view.
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (selected) ref.current?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+    if (selected) revealIn(ref.current, ref.current?.closest<HTMLElement>('.mixer-strips'), 'x');
   }, [selected]);
   return (
     <div ref={ref} aria-selected={selected} className={`strip ${selected ? 'selected' : ''} ${track.kind === 'bus' ? 'bus' : ''}`} style={{ '--track': track.color } as CSSProperties} onPointerDown={() => set({ selectedTrackId: track.id })}>

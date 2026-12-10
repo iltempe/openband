@@ -18,7 +18,7 @@ import { useStore, projectEnd } from '../store';
 import { engine } from '../audio/engine';
 import { BEATS_PER_BAR, DRUM_PIECES, clamp, uid } from '../music';
 import { findInstrument } from '../audio/instruments';
-import { usePosition } from '../hooks';
+import { revealIn, usePosition } from '../hooks';
 import { commands } from '../commands';
 import * as I from './Icons';
 import { Waveform } from './Audio';
@@ -345,7 +345,10 @@ function TrackHeader({ track, selected }: { track: Track; selected: boolean }) {
   // Issue #30: a track selected elsewhere (its strip in the mixer) comes into view here.
   const headerRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (selected) headerRef.current?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+    if (!selected) return;
+    const el = headerRef.current;
+    const box = el?.closest<HTMLElement>('.arr-scroll');
+    revealIn(el, box, 'y', box?.querySelector<HTMLElement>('.arr-top')?.offsetHeight ?? 0);
   }, [selected]);
   const commit = useStore((s) => s.commit);
   const [renaming, setRenaming] = useState(false);

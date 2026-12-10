@@ -2202,6 +2202,51 @@ tests.selectionSync = async () => {
   }
 };
 
+// Issue #31: with 24 tracks and the mixer open, selecting the last tracks keeps the studio in place:
+// the mixer stays inside the dock (its strips scroll) and nothing but the two scroll areas moves.
+tests.manyTracks = async () => {
+  const srv = await server({ OPENBAND_NO_UPDATE_CHECK: '1' });
+  const b = await launch();
+  try {
+    const p = await (await b.createBrowserContext()).newPage();
+    await p.setViewport({ width: 1920, height: 1046 });
+    await p.goto(`${URL}?debug`, { waitUntil: 'networkidle0' });
+    await p.evaluate(() => document.querySelector('.welcome-choice').click());
+    await p.waitForSelector('.t-play.on', { timeout: 5000 });
+    await p.evaluate(async () => {
+      const { commands, useStore } = window.openband;
+      await commands.transport({ action: 'stop' });
+      for (let i = 0; i < 24; i++) await commands.add_track({ kind: 'instrument', name: `Syn ${i + 1}` });
+      useStore.getState().set({ bottom: 'mixer' });
+    });
+    await p.waitForSelector('.strip .vfader');
+    const look = () =>
+      p.evaluate(() => {
+        const moved = [];
+        for (let el = document.querySelector('.arr-scroll').parentElement; el; el = el.parentElement) if (el.scrollLeft || el.scrollTop) moved.push(el.className || el.tagName);
+        const dock = document.querySelector('.dock-body').getBoundingClientRect();
+        const mixer = document.querySelector('.dock-body > .mixer').getBoundingClientRect();
+        const strips = document.querySelector('.mixer-strips').getBoundingClientRect();
+        const s = document.querySelector('.strip.selected')?.getBoundingClientRect();
+        const h = document.querySelector('.track-header.selected')?.getBoundingClientRect();
+        const arr = document.querySelector('.arr-scroll').getBoundingClientRect();
+        return { moved, fits: mixer.right <= dock.right + 1, strip: !!s && s.left >= strips.left - 1 && s.right <= strips.right + 1, header: !!h && h.top >= arr.top && h.bottom <= arr.bottom + 1, left: Math.round(arr.left) };
+      });
+    const first = await look();
+    check(first.fits, 'the mixer fits in the dock with 27 strips (they scroll)');
+    for (const i of [16, 20, 26]) {
+      await p.evaluate((i) => document.querySelectorAll('.track-header')[i].dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })), i);
+      await wait(250);
+      const r = await look();
+      check(!r.moved.length && r.left === first.left && r.strip && r.header, `track ${i + 1} selected: the studio stays put (${r.moved.join(', ') || 'nothing else scrolled'}), header and strip in view`);
+    }
+    if (process.env.OPENBAND_SHOTS) await p.screenshot({ path: path.join(process.env.OPENBAND_SHOTS, 'many-tracks.png') });
+  } finally {
+    await b.close();
+    srv.kill();
+  }
+};
+
 // Issue #23: a mixer fader moves with the mouse (it was 18px tall, so any drag sent it to −∞).
 tests.faderDrag = async () => {
   const srv = await server({ OPENBAND_NO_UPDATE_CHECK: '1' });

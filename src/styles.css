@@ -1453,12 +1453,22 @@ input[type='range']::-moz-range-thumb {
   padding: 10px;
   gap: 10px;
 }
+/* Issue #31: the dock body carries the tab's name ("mixer") too, so it is a flex row as well. The mixer
+   inside it must not grow to the width of all its strips: they scroll in .mixer-strips instead. */
+.mixer {
+  min-width: 0;
+}
+.dock-body.mixer > .mixer {
+  flex: 1;
+}
 .mixer-strips {
   flex: 1;
   display: flex;
   gap: 8px;
   overflow-x: auto;
+  /* Issue #31: with many tracks the strips keep half the mixer; the master chain wraps beside them. */
   min-width: min(300px, 30%);
+  flex-basis: 50%;
 }
 .strip {
   width: 92px;
