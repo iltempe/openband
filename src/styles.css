@@ -1473,6 +1473,8 @@ input[type='range']::-moz-range-thumb {
 .strip {
   width: 92px;
   flex: none;
+  min-height: 0;
+  overflow: hidden;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -1558,6 +1560,11 @@ input[type='range']::-moz-range-thumb {
   align-items: stretch;
   min-height: 90px;
 }
+/* Issue #33: many returns (a Cubase import) or a short dock made the strip taller than the dock and cut
+   off the fader's foot, M/S and the name. The top part gives way first and scrolls; the rest always shows. */
+.strip-top + .strip-db + .strip-fader {
+  min-height: 72px;
+}
 .meter {
   width: 6px;
   border-radius: 3px;
@@ -1617,6 +1624,16 @@ input.vfader::-moz-range-thumb {
   overflow: hidden;
   text-overflow: ellipsis;
   padding: 0 4px;
+}
+/* Issue #33: the track's name plate under the fader, as on a console: always on screen, full width. */
+.mixer-strips .strip-name {
+  flex: none;
+  width: 100%;
+  text-align: center;
+  padding: 3px 4px;
+  border-radius: 4px;
+  background: var(--well);
+  box-shadow: inset 0 0 0 1px var(--line);
 }
 
 /* ---------- AI panel ---------- */
@@ -6621,6 +6638,18 @@ div.ca-steps {
   gap: 2px;
   justify-content: center;
   width: 100%;
+}
+.strip-top {
+  flex: 0 1 auto;
+  min-height: 34px;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  scrollbar-width: none;
 }
 .mixer-add {
   display: flex;

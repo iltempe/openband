@@ -2247,6 +2247,48 @@ tests.manyTracks = async () => {
   }
 };
 
+// Issue #33: every strip shows its track's name under the fader, even with six returns (many send
+// knobs) in a short window: the part above the fader gives way instead.
+tests.stripNames = async () => {
+  const srv = await server({ OPENBAND_NO_UPDATE_CHECK: '1' });
+  const b = await launch();
+  try {
+    for (const [w, h] of [[1920, 1046], [1366, 768]]) {
+      const p = await (await b.createBrowserContext()).newPage();
+      await p.setViewport({ width: w, height: h });
+      await p.goto(`${URL}?debug`, { waitUntil: 'networkidle0' });
+      await p.evaluate(() => document.querySelector('.welcome-choice').click());
+      await p.waitForSelector('.t-play.on', { timeout: 5000 });
+      await p.evaluate(async () => {
+        const { commands, useStore } = window.openband;
+        await commands.transport({ action: 'stop' });
+        for (let i = 0; i < 6; i++) await commands.add_track({ kind: 'bus', name: `Return ${i + 1}`, bus_effect: i % 2 ? 'delay' : 'reverb' });
+        for (let i = 0; i < 4; i++) await commands.add_track({ kind: 'audio', name: `Lead Vocal Double ${i + 1}` });
+        useStore.getState().set({ bottom: 'mixer' });
+      });
+      await p.waitForSelector('.strip .vfader');
+      await wait(300);
+      const r = await p.evaluate(() => {
+        const dock = document.querySelector('.dock-body').getBoundingClientRect();
+        const strips = [...document.querySelectorAll('.mixer-strips .strip')];
+        const shown = strips.filter((s) => {
+          const n = s.querySelector('.strip-name').getBoundingClientRect();
+          const m = s.querySelector('.ms.solo').getBoundingClientRect();
+          const f = s.querySelector('.vfader').getBoundingClientRect();
+          return n.height > 8 && n.bottom <= dock.bottom && m.bottom <= n.top && f.height >= 60 && s.querySelector('.strip-name').textContent === s.querySelector('.strip-name').title;
+        });
+        return { strips: strips.length, shown: shown.length, sends: document.querySelectorAll('.mixer-strips .strip-sends .knob').length };
+      });
+      check(r.strips === r.shown && r.sends >= 30, `${w}×${h}: all ${r.strips} strips show their name, M/S and a fader under ${r.sends} send knobs (${r.shown} ok)`);
+      if (process.env.OPENBAND_SHOTS) await p.screenshot({ path: path.join(process.env.OPENBAND_SHOTS, `strip-names-${w}.png`) });
+      await p.close();
+    }
+  } finally {
+    await b.close();
+    srv.kill();
+  }
+};
+
 // Issue #23: a mixer fader moves with the mouse (it was 18px tall, so any drag sent it to −∞).
 tests.faderDrag = async () => {
   const srv = await server({ OPENBAND_NO_UPDATE_CHECK: '1' });

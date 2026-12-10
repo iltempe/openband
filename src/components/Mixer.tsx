@@ -165,38 +165,41 @@ function Strip({ track }: { track: Track }) {
   }, [selected]);
   return (
     <div ref={ref} aria-selected={selected} className={`strip ${selected ? 'selected' : ''} ${track.kind === 'bus' ? 'bus' : ''}`} style={{ '--track': track.color } as CSSProperties} onPointerDown={() => set({ selectedTrackId: track.id })}>
-      <div className="strip-knobs">
-        <Knob label={t('sc.pan')} size={26} value={track.pan} min={-1} max={1} bipolar defaultValue={0} onStart={checkpoint} onChange={(v) => update((t) => void (t.pan = v))} format={() => ''} />
-        {!track.busFx && (
-          <>
-            <Knob label={t('mix.rev')} size={26} value={track.reverb} color="#a78bfa" defaultValue={track.kind === 'audio' ? 0 : 0.2} onStart={checkpoint} onChange={(v) => update((t) => void (t.reverb = v))} format={() => ''} />
-        <Knob label={t('sc.echo')} size={26} value={track.delay} color="#22d3ee" defaultValue={0} onStart={checkpoint} onChange={(v) => update((t) => void (t.delay = v))} format={() => ''} />
-          </>
-        )}
+      {/* Issue #33: what is above the fader gives way (and scrolls) when the dock is short. */}
+      <div className="strip-top">
+        <div className="strip-knobs">
+          <Knob label={t('sc.pan')} size={26} value={track.pan} min={-1} max={1} bipolar defaultValue={0} onStart={checkpoint} onChange={(v) => update((t) => void (t.pan = v))} format={() => ''} />
+          {!track.busFx && (
+            <>
+              <Knob label={t('mix.rev')} size={26} value={track.reverb} color="#a78bfa" defaultValue={track.kind === 'audio' ? 0 : 0.2} onStart={checkpoint} onChange={(v) => update((t) => void (t.reverb = v))} format={() => ''} />
+          <Knob label={t('sc.echo')} size={26} value={track.delay} color="#22d3ee" defaultValue={0} onStart={checkpoint} onChange={(v) => update((t) => void (t.delay = v))} format={() => ''} />
+            </>
+          )}
+        </div>
+        <div className="strip-tools">
+          <button
+            className={`strip-fx ${track.fx && (track.fx.amp.on || track.fx.eq.on || track.fx.comp.on) ? 'on' : ''}`}
+            onClick={(e) => {
+              e.stopPropagation();
+              set({ selectedTrackId: track.id, bottom: 'fx' });
+            }}
+            title={t('fx.open')}
+          >
+            FX
+          </button>
+          {track.kind === 'bus' ? (
+            <select className="strip-role" value={track.busFx ?? ''} title={t('bus.fx')} onChange={(e) => update((tr) => void (e.target.value ? (tr.busFx = e.target.value as 'reverb' | 'delay') : delete tr.busFx), true)} onPointerDown={(e) => e.stopPropagation()}>
+              <option value="">{t('bus.group')}</option>
+              <option value="reverb">{t('bus.reverb')}</option>
+              <option value="delay">{t('bus.delay')}</option>
+            </select>
+          ) : (
+            <RoleSelect track={track} className="strip-role" compact />
+          )}
+        </div>
+        <Sends track={track} />
+        <OutputSelect track={track} />
       </div>
-      <div className="strip-tools">
-        <button
-          className={`strip-fx ${track.fx && (track.fx.amp.on || track.fx.eq.on || track.fx.comp.on) ? 'on' : ''}`}
-          onClick={(e) => {
-            e.stopPropagation();
-            set({ selectedTrackId: track.id, bottom: 'fx' });
-          }}
-          title={t('fx.open')}
-        >
-          FX
-        </button>
-        {track.kind === 'bus' ? (
-          <select className="strip-role" value={track.busFx ?? ''} title={t('bus.fx')} onChange={(e) => update((tr) => void (e.target.value ? (tr.busFx = e.target.value as 'reverb' | 'delay') : delete tr.busFx), true)} onPointerDown={(e) => e.stopPropagation()}>
-            <option value="">{t('bus.group')}</option>
-            <option value="reverb">{t('bus.reverb')}</option>
-            <option value="delay">{t('bus.delay')}</option>
-          </select>
-        ) : (
-          <RoleSelect track={track} className="strip-role" compact />
-        )}
-      </div>
-      <Sends track={track} />
-      <OutputSelect track={track} />
       <div className="strip-db">{faderDb(track.volume)}</div>
       <div className="strip-fader">
         <Meter id={track.id} />
@@ -220,7 +223,9 @@ function Strip({ track }: { track: Track }) {
           Ø
         </button>
       </div>
-      <div className="strip-name">{track.name}</div>
+      <div className="strip-name" title={track.name}>
+        {track.name}
+      </div>
     </div>
   );
 }
