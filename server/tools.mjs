@@ -40,7 +40,7 @@ Conventions:
 - 4/4 time. Bars are 1-based (bar 1 = the very start). One bar = 4 beats.
 - Inside a region, note "start" and "duration" are in BEATS relative to the region start (0 = first beat of the region; 0.25 = a 16th note; 0.5 = an 8th).
 - Pitches: MIDI numbers (60 = C4 = middle C) or names like "C4", "F#3", "Bb2". On drum tracks use names: kick, snare, clap, rim, hihat, openhat, lowtom, midtom, hightom, crash, ride.
-- velocity 0..1. Track volume 0..1 (0.8 = unity), pan -1..1, reverb/delay/tone 0..1.
+- velocity 0..1. Track volume 0..1.6 (0.8 = unity, 1.6 = +6 dB), pan -1..1, reverb/delay/tone 0..1.
 
 Typical workflow: get_project → set_tempo/set_key → add_track (list_instruments for ids) → add_drum_pattern / add_chord_progression / add_region with notes → duplicate_region to extend → update_track to mix → transport play.
 Prefer few, musically complete calls (e.g. a whole 4-bar melody in one add_region). Always reuse ids returned by previous calls.
@@ -83,7 +83,7 @@ tool('new_project', 'Start a new empty project (the previous one can be restored
 tool('rename_project', 'Rename the project.', { name: z.string() });
 tool('set_tempo', 'Set the tempo in BPM.', { bpm: z.number().min(40).max(240) });
 tool('set_key', 'Set the song key shown in the display (e.g. "Am", "Eb"). transpose_audio=true also pitch-shifts every audio clip by the interval between the two keys (the short way).', { key: z.string(), transpose_audio: z.boolean().optional() });
-tool('set_master_volume', 'Set the master output volume 0..1 (0.8 = unity).', { volume: z.number().min(0).max(1) });
+tool('set_master_volume', 'Set the master output volume 0..1.6 (0.8 = unity, 1.6 = +6 dB).', { volume: z.number().min(0).max(1.6) });
 
 tool('add_track', 'Add a track. Give an instrument id (preset or imported, see list_instruments) or just a kind ("audio" for audio clips). kind "bus": a group or a return — it holds no regions; other tracks go to it with update_track output (a group: one fader, effects and mute for all the guitars) or send to it with update_track sends (a return: bus_effect "reverb" or "delay" puts the studio reverb or echo on it, fully wet, shared by every track that sends). Returns track_id.', {
   kind: z.enum(['instrument', 'drums', 'audio', 'bus']).optional(),
@@ -92,11 +92,11 @@ tool('add_track', 'Add a track. Give an instrument id (preset or imported, see l
   bus_effect: z.enum(['reverb', 'delay']).optional().describe('kind "bus": make it a reverb or echo return'),
 });
 
-tool('update_track', 'Change a track: name, instrument preset (same kind), volume 0..1, pan -1..1, mute, solo, reverb 0..1, delay 0..1, tone 0..1 (the "Cutoff" knob: resonant low-pass), polarity (true = inverted, rendered too). output / sends: route into a group bus or send to a return bus (kind "bus"); loops are refused. follow_tempo (audio tracks): its clips follow the song tempo from the tempo they were recorded or made at — a DJ\'s sync: record at 120, change to 130, and the takes play at 130 — or false to play at their own speed again.', {
+tool('update_track', 'Change a track: name, instrument preset (same kind), volume 0..1.6 (0.8 = unity, 1.6 = +6 dB), pan -1..1, mute, solo, reverb 0..1, delay 0..1, tone 0..1 (the "Cutoff" knob: resonant low-pass), polarity (true = inverted, rendered too). output / sends: route into a group bus or send to a return bus (kind "bus"); loops are refused. follow_tempo (audio tracks): its clips follow the song tempo from the tempo they were recorded or made at — a DJ\'s sync: record at 120, change to 130, and the takes play at 130 — or false to play at their own speed again.', {
   track_id: z.string(),
   name: z.string().optional(),
   instrument: z.string().optional(),
-  volume: z.number().min(0).max(1).optional(),
+  volume: z.number().min(0).max(1.6).optional(),
   pan: z.number().min(-1).max(1).optional(),
   mute: z.boolean().optional(),
   solo: z.boolean().optional(),
@@ -161,7 +161,7 @@ const AutoTargetArg = z
 
 tool(
   'set_automation',
-  'Draw an automation curve on a track: a mix parameter with param (volume 0..1 with 0.8 = unity, pan -1..1, tone/reverb/echo 0..1), or any target — a built-in effect parameter (e.g. {kind:"fx", unit:"eq", param:"midFreq"} for a filter sweep in Hz) or a plugin parameter ({kind:"plugin", slot_id, param_id}) — with values in that parameter\'s own range. Points are {bar (1-based, fractional ok) or beat (0-based from song start), value}; values are interpolated linearly and held before the first / after the last point. Replaces the curve unless replace is false. Example fade-in: param "volume", [{bar:1,value:0},{bar:3,value:0.8}].',
+  'Draw an automation curve on a track: a mix parameter with param (volume 0..1.6 with 0.8 = unity, pan -1..1, tone/reverb/echo 0..1), or any target — a built-in effect parameter (e.g. {kind:"fx", unit:"eq", param:"midFreq"} for a filter sweep in Hz) or a plugin parameter ({kind:"plugin", slot_id, param_id}) — with values in that parameter\'s own range. Points are {bar (1-based, fractional ok) or beat (0-based from song start), value}; values are interpolated linearly and held before the first / after the last point. Replaces the curve unless replace is false. Example fade-in: param "volume", [{bar:1,value:0},{bar:3,value:0.8}].',
   {
     track_id: z.string(),
     param: z.enum(['volume', 'pan', 'tone', 'reverb', 'echo']).optional(),

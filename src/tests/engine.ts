@@ -2,6 +2,7 @@
 // tests need no audio: they run on every change, here and on the command line.
 import { scalePitchClasses } from '../analysis/key';
 import { NAME_RULES } from '../pilot/roleNames';
+import { VOLUME_MAX } from '../music';
 import type { MixRole, Note, Project, Region, Section, Track } from '../types';
 import { parseTest } from './parse';
 import type { Assertion, Metric, SongTest, TestResult, TestRun, TrackRef } from './types';
@@ -144,7 +145,7 @@ export function fixFor(t: SongTest, r: TestResult, p: Project) {
   const other = typeof a.right === 'object' && !Array.isArray(a.right) ? tracksOf(p, a.right.of) : [];
   const moved = other.length ? other : tracksOf(p, a.left.of);
   const ratio = 10 ** ((other.length ? -gap : gap) / 20);
-  return { label: `${other.length ? 'Lower' : 'Raise'} ${moved.map((x) => x.name).join(', ')} by ${gap.toFixed(1)} dB`, commands: moved.map((x) => ({ method: 'update_track', params: { track_id: x.id, volume: +Math.min(1, x.volume * ratio).toFixed(3) } })) };
+  return { label: `${other.length ? 'Lower' : 'Raise'} ${moved.map((x) => x.name).join(', ')} by ${gap.toFixed(1)} dB`, commands: moved.map((x) => ({ method: 'update_track', params: { track_id: x.id, volume: +Math.min(VOLUME_MAX, x.volume * ratio).toFixed(3) } })) };
 }
 
 export const isSymbolic = (t: SongTest) => t.assert.kind === 'symbolic';

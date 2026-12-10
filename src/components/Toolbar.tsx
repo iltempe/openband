@@ -12,7 +12,7 @@ import { beginTour } from '../firstRun';
 import { ShareButton } from './Collab';
 import { useStore } from '../store';
 import { engine } from '../audio/engine';
-import { BEATS_PER_BAR, KEYS, clamp, keyInterval } from '../music';
+import { BEATS_PER_BAR, KEYS, clamp, faderToVolume, keyInterval, volumeToFader } from '../music';
 import { usePosition } from '../hooks';
 import { startRecording, stopRecording } from '../input';
 import { commands } from '../commands';
@@ -390,9 +390,9 @@ export function Toolbar() {
             type="range"
             min={0}
             max={1}
-            step={0.01}
-            value={p.masterVolume}
-            onChange={(e) => s.commit((d) => void (d.masterVolume = Number(e.target.value)), { history: false })}
+            step={0.0025}
+            value={volumeToFader(p.masterVolume)}
+            onChange={(e) => s.commit((d) => void (d.masterVolume = faderToVolume(Number(e.target.value))), { history: false })}
           />
         </div>
         <VoiceButton />

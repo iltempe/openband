@@ -4,6 +4,7 @@
 // are always in the parameter's own range. Pure: no store, no audio.
 import type { AutoParam, AutoPoint, AutoTarget, AutomationLane, FxUnit, Track, TrackFx } from './types';
 import { defaultFx } from './fxDefaults';
+import { VOLUME_MAX } from './music';
 
 export interface AutoParamInfo {
   id: AutoParam;
@@ -14,7 +15,7 @@ export interface AutoParamInfo {
 }
 
 export const AUTO_PARAMS: AutoParamInfo[] = [
-  { id: 'volume', min: 0, max: 1, base: (t) => t.volume },
+  { id: 'volume', min: 0, max: VOLUME_MAX, base: (t) => t.volume },
   { id: 'pan', min: -1, max: 1, base: (t) => t.pan },
   { id: 'tone', min: 0, max: 1, base: (t) => t.cutoff },
   { id: 'reverb', min: 0, max: 1, base: (t) => t.reverb },

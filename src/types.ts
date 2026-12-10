@@ -105,7 +105,7 @@ export interface Track {
   /** Instrument preset id, see audio/instruments.ts */
   instrument: string;
   color: string;
-  /** Fader 0..1 (0.8 = 0 dB). */
+  /** Volume 0..1.6: linear gain × 0.8 (0.8 = 0 dB, 1.6 = +6 dB; the fader shows it on a taper). */
   volume: number;
   /** -1..1 */
   pan: number;

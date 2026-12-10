@@ -16,7 +16,7 @@ import { TakesBadge } from './Takes';
 import type { Region, Track } from '../types';
 import { useStore, projectEnd } from '../store';
 import { engine } from '../audio/engine';
-import { BEATS_PER_BAR, DRUM_PIECES, clamp, uid } from '../music';
+import { BEATS_PER_BAR, DRUM_PIECES, clamp, faderToVolume, uid, volumeToFader } from '../music';
 import { findInstrument } from '../audio/instruments';
 import { revealIn, usePosition } from '../hooks';
 import { commands } from '../commands';
@@ -388,10 +388,10 @@ function TrackHeader({ track, selected }: { track: Track; selected: boolean }) {
           type="range"
           min={0}
           max={1}
-          step={0.01}
-          value={track.volume}
+          step={0.0025}
+          value={volumeToFader(track.volume)}
           onPointerDown={() => useStore.getState().checkpoint()}
-          onChange={(e) => update((t) => void (t.volume = Number(e.target.value)), false)}
+          onChange={(e) => update((t) => void (t.volume = faderToVolume(Number(e.target.value))), false)}
           title={t('sc.volume')}
         />
       </div>

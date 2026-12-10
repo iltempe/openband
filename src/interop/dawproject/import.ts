@@ -10,7 +10,7 @@ import { emptyProject, makeTrack } from '../../store';
 import { PRESETS } from '../../audio/instruments';
 import { defaultFx } from '../../audio/fx';
 import { migrate } from '../../migrations';
-import { BEATS_PER_BAR, uid } from '../../music';
+import { BEATS_PER_BAR, uid, VOLUME_MAX } from '../../music';
 import { attr, bool, kid, kids, num, parseXml } from './xml';
 import { mix, setPoints } from '../../automation';
 import { emptyReport, type ImportReport } from './report';
@@ -40,7 +40,7 @@ function volumeToFader(el: Element | null, fallback = 0.8): number {
   const gain = unit === 'decibel' ? Math.pow(10, v / 20) : unit === 'normalized' ? v / 0.8 : v;
   return clamp(+(gain * 0.8).toFixed(4), 0, 1);
 }
-const valueToFader = (v: number, unit: string | null) => clamp(+((unit === 'decibel' ? Math.pow(10, v / 20) : v) * 0.8).toFixed(4), 0, 1);
+const valueToFader = (v: number, unit: string | null) => clamp(+((unit === 'decibel' ? Math.pow(10, v / 20) : v) * 0.8).toFixed(4), 0, VOLUME_MAX);
 /** A send level (linear or decibel) → 0..1. */
 function sendLevel(el: Element | null): number {
   const v = num(el, 'value', 0);

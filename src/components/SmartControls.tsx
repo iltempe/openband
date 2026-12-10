@@ -5,6 +5,7 @@ import type { Track } from '../types';
 import { getTrack, useStore } from '../store';
 import { PRESETS, customInstruments, findInstrument } from '../audio/instruments';
 import { Knob } from './Knob';
+import { faderToVolume, volumeToFader } from '../music';
 import * as I from './Icons';
 import { InstrumentEditor } from './ImportUI';
 import { SynthEditor } from './SynthEditor';
@@ -106,7 +107,7 @@ function TrackControls({ track }: { track: Track }) {
         </div>
       </div>
       <div className="smart-knobs">
-        <Knob label={t('sc.volume')} value={track.volume} defaultValue={0.8} onStart={checkpoint} onChange={(v) => update((t) => void (t.volume = v))} format={(v) => (v <= 0.001 ? '−∞' : `${(20 * Math.log10(v / 0.8)).toFixed(1)} dB`)} size={64} />
+        <Knob label={t('sc.volume')} value={volumeToFader(track.volume)} defaultValue={0.75} onStart={checkpoint} onChange={(v) => update((t) => void (t.volume = faderToVolume(v)))} format={(v) => (v <= 0.001 ? '−∞' : `${(20 * Math.log10(faderToVolume(v) / 0.8)).toFixed(1)} dB`)} size={64} />
         <Knob label={t('sc.pan')} value={track.pan} min={-1} max={1} defaultValue={0} bipolar onStart={checkpoint} onChange={(v) => update((t) => void (t.pan = v))} format={(v) => (Math.abs(v) < 0.02 ? 'C' : v < 0 ? `L${Math.round(-v * 50)}` : `R${Math.round(v * 50)}`)} size={64} />
         <Knob label={t('sc.brightness')} value={track.cutoff} defaultValue={preset?.cutoff ?? 0.8} color="#fbbf24" onStart={checkpoint} onChange={(v) => update((t) => void (t.cutoff = v))} size={64} />
         <Knob label={t('sc.reverb')} value={track.reverb} defaultValue={0.2} color="#a78bfa" onStart={checkpoint} onChange={(v) => update((t) => void (t.reverb = v))} size={64} />

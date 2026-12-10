@@ -2302,13 +2302,15 @@ tests.faderDrag = async () => {
     await p.evaluate(() => window.openband.useStore.getState().set({ bottom: 'mixer' }));
     await p.waitForSelector('.strip .vfader');
     const vol = () => p.evaluate(() => window.openband.useStore.getState().project.tracks[0].volume);
+    // Issue #34: the fader is a taper (0 dB at 3/4, +6 dB at the top): compare positions, not volumes.
+    const pos = (v) => (v <= 0 ? 0 : Math.min(1, Math.pow(v / 1.6, Math.log(0.75) / Math.log(0.5))));
     const box = await p.evaluate(() => {
       const r = document.querySelector('.strip .vfader').getBoundingClientRect();
       return { x: r.x, y: r.y, w: r.width, h: r.height };
     });
     const v0 = await vol();
     const x = box.x + box.w / 2;
-    const y0 = box.y + box.h * (1 - v0);
+    const y0 = box.y + box.h * (1 - pos(v0));
     await p.mouse.move(x, y0);
     await p.mouse.down();
     for (let i = 1; i <= 10; i++) await p.mouse.move(x, y0 + (i * box.h * 0.3) / 10);
@@ -2316,9 +2318,12 @@ tests.faderDrag = async () => {
     const v1 = await vol();
     await p.mouse.click(x, box.y + box.h * 0.1);
     const v2 = await vol();
+    await p.mouse.click(x, box.y + 2);
+    const top = await p.evaluate(() => document.querySelector('.strip .strip-db').textContent);
     check(box.h > 100, `the fader is as tall as its column (${Math.round(box.h)} px)`);
-    check(Math.abs(v1 - (v0 - 0.3)) < 0.06, `dragging the cap down 30 % of the fader moves it from ${v0} to ${v1.toFixed(2)} (not to −∞)`);
+    check(Math.abs(pos(v1) - (pos(v0) - 0.3)) < 0.06, `dragging the cap down 30 % of the fader moves it from ${v0} to ${v1.toFixed(2)} (not to −∞)`);
     check(v2 > 0.8, `clicking near the top raises it (${v2.toFixed(2)})`);
+    check(top === '6.0', `the top of the fader is +6 dB (reads ${top})`);
   } finally {
     await b.close();
     srv.kill();

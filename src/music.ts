@@ -159,7 +159,16 @@ export const TRACK_COLORS = ['#34d399', '#60a5fa', '#a78bfa', '#f472b6', '#22d3e
 export const DRUM_COLOR = '#fbbf24';
 export const AUDIO_COLOR = '#e879f9';
 
-/** Fader 0..1 -> decibels (0.8 = 0 dB). */
+/** The loudest a track or the master can be: 1.6 = +6 dB over unity (0.8), as on any console (issue #34). */
+export const VOLUME_MAX = 1.6;
+// Issue #34: the fader's travel is a taper, not the gain itself: 0 dB sits at three quarters of the way up and
+// the top is +6 dB, so the boost range is as fine as it is on a console. Volume = VOLUME_MAX · position^k.
+const TAPER = Math.log(0.5) / Math.log(0.75);
+/** Volume (0..VOLUME_MAX, 0.8 = 0 dB) → fader position 0..1 (0.75 = 0 dB). */
+export const volumeToFader = (v: number) => (v <= 0 ? 0 : Math.min(1, Math.pow(v / VOLUME_MAX, 1 / TAPER)));
+/** Fader position 0..1 → volume (0..VOLUME_MAX). */
+export const faderToVolume = (pos: number) => (pos <= 0 ? 0 : +(VOLUME_MAX * Math.pow(Math.min(1, pos), TAPER)).toFixed(4));
+/** Volume 0..VOLUME_MAX -> decibels (0.8 = 0 dB, 1.6 = +6 dB). */
 export const faderToDb = (v: number) => (v <= 0.001 ? -Infinity : 20 * Math.log10(v / 0.8));
 /** Send 0..1 -> decibels. */
 export const sendToDb = (v: number) => (v <= 0.001 ? -Infinity : 20 * Math.log10(v));

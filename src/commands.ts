@@ -19,7 +19,7 @@ import { wouldLoop } from './routing';
 import { quantizeNotes, moved as movedNotes } from './quantize';
 import type { Note, Project, Region, Track, TrackKind } from './types';
 import { markFirstExport } from './firstRun';
-import { BEATS_PER_BAR, KEYS, clamp, keyInterval, normalizeKey, drumByPitch, noteName, parseChord, parsePitch, uid } from './music';
+import { BEATS_PER_BAR, KEYS, clamp, keyInterval, normalizeKey, drumByPitch, noteName, parseChord, parsePitch, uid, VOLUME_MAX } from './music';
 import { PRESETS, customInstruments, findInstrument } from './audio/instruments';
 import { getBuffer, importSample, useSamples } from './audio/samples';
 import { normalizeFx } from './audio/fx';
@@ -443,7 +443,7 @@ export const commands: Record<string, (args: P) => unknown> = {
   },
 
   set_master_volume: ({ volume }) => {
-    st().commit((d) => void (d.masterVolume = clamp(Number(volume), 0, 1)));
+    st().commit((d) => void (d.masterVolume = clamp(Number(volume), 0, VOLUME_MAX)));
     return { master_volume: st().project.masterVolume };
   },
 
@@ -488,7 +488,7 @@ export const commands: Record<string, (args: P) => unknown> = {
         tr.instrument = instrument;
         tr.cutoff = findInstrument(instrument)!.cutoff;
       }
-      if (volume !== undefined) tr.volume = clamp(Number(volume), 0, 1);
+      if (volume !== undefined) tr.volume = clamp(Number(volume), 0, VOLUME_MAX);
       if (pan !== undefined) tr.pan = clamp(Number(pan), -1, 1);
       if (mute !== undefined) tr.mute = !!mute;
       if (solo !== undefined) tr.solo = !!solo;

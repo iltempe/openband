@@ -10,12 +10,13 @@ import { Knob } from './Knob';
 import { useTrackUpdater } from './SmartControls';
 import { runAnalysis } from './AnalysisPanel';
 import { useT } from '../i18n';
+import { faderToVolume, volumeToFader } from '../music';
 import { ReferenceStrip } from './Reference';
 import { readMeter, resetMeters } from '../audio/meters';
 import { TARGETS, targetStatus } from '../analysis/liveLoudness';
 import { currentTarget, setMonitoring, useMonitoring } from '../monitoring';
 
-/** Fader 0..1 (0.8 = 0 dB) as dB, for the readout above it. */
+/** Volume (0.8 = 0 dB, 1.6 = +6 dB) as dB, for the readout above the fader. */
 export const faderDb = (v: number) => (v <= 0.0005 ? '−∞' : `${(20 * Math.log10(v / 0.8)).toFixed(1)}`.replace('-', '−'));
 
 const fmt = (v: number) => (Number.isFinite(v) ? v.toFixed(1) : '–');
@@ -208,12 +209,12 @@ function Strip({ track }: { track: Track }) {
           type="range"
           min={0}
           max={1}
-          step={0.005}
-          value={track.volume}
+          step={0.0025}
+          value={volumeToFader(track.volume)}
           title={t('mix.faderHint')}
           onPointerDown={checkpoint}
           onDoubleClick={() => update((t) => void (t.volume = 0.8), true)}
-          onChange={(e) => update((t) => void (t.volume = Number(e.target.value)))}
+          onChange={(e) => update((t) => void (t.volume = faderToVolume(Number(e.target.value))))}
         />
       </div>
       <div className="strip-btns">
@@ -279,10 +280,11 @@ export function Mixer() {
             type="range"
             min={0}
             max={1}
-            step={0.005}
-            value={master}
+            step={0.0025}
+            value={volumeToFader(master)}
             onPointerDown={checkpoint}
-            onChange={(e) => commit((d) => void (d.masterVolume = Number(e.target.value)), { history: false })}
+            onDoubleClick={() => commit((d) => void (d.masterVolume = 0.8))}
+            onChange={(e) => commit((d) => void (d.masterVolume = faderToVolume(Number(e.target.value))), { history: false })}
           />
         </div>
         <div className="strip-name">{t('mix.out')}</div>
