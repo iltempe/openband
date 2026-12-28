@@ -133,6 +133,7 @@ const en = {
   'menu.rendering': 'Rendering the song…',
   'menu.wavDone': 'WAV exported',
   'menu.wavFailed': 'Export failed: {error}',
+  'wav.failed': 'The export failed. The message below is also in Diagnostics (main menu ☰):',
   'menu.opened': 'Opened “{name}”',
 
   // Arrangement
@@ -1733,6 +1734,7 @@ const it: Record<MessageKey, string> = {
   'menu.rendering': 'Rendering del brano in corso…',
   'menu.wavDone': 'WAV esportato',
   'menu.wavFailed': 'Esportazione non riuscita: {error}',
+  'wav.failed': 'L’esportazione non è riuscita. Il messaggio qui sotto è anche nella Diagnostica (menu principale ☰):',
   'menu.opened': 'Aperto “{name}”',
 
   'arr.addInstrument': 'Strumento',

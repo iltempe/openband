@@ -87,6 +87,17 @@ export async function renderStems(p: Project, o: RenderOptions = {}): Promise<Re
   return out;
 }
 
+/**
+ * Issue #60: how far the render with plugins has got (0..1, null when none runs). Renders with plugin
+ * automation pause every 20 ms of song to talk to the plugins, so a long song takes minutes: the export
+ * dialog shows this.
+ */
+export const renderProgress = { value: null as number | null, listeners: new Set<(v: number | null) => void>() };
+function setRenderProgress(v: number | null) {
+  renderProgress.value = v;
+  renderProgress.listeners.forEach((f) => f(v));
+}
+
 export const WAV_RATES = [44100, 48000, 88200, 96000] as const;
 export const WAV_BITS = [16, 24, 32] as const;
 export interface WavFormat {
@@ -343,7 +354,9 @@ async function renderUncached(p: Project, o: RenderOptions): Promise<AudioBuffer
         // WAM instruments and plugin automation need a moment of the main thread at every pause.
         await new Promise((r) => setTimeout(r, pluginLanes.length ? yieldMs : 0));
         if (pluginLanes.length) setAutomation(frame / sampleRate);
+        setRenderProgress(Math.min(1, frame / endFrame));
         if (frame + stepFrames < endFrame) void pause(frame + stepFrames);
+        else setRenderProgress(null);
         void raw.resume();
       });
     void pause(stepFrames);
@@ -370,6 +383,7 @@ async function renderUncached(p: Project, o: RenderOptions): Promise<AudioBuffer
     return out;
   } finally {
     Math.random = random;
+    setRenderProgress(null);
   }
 }
 

@@ -1,10 +1,11 @@
 // Export the song as WAV (issue #3): sample rate and bit depth to choose, the last choice remembered.
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { create } from 'zustand';
 import { useStore } from '../store';
 import { useT } from '../i18n';
 import { commands } from '../commands';
-import { WAV_RATES } from '../audio/render';
+import { WAV_RATES, renderProgress } from '../audio/render';
+import { logError } from '../diagnostics';
 
 const KEY = 'openband.wavFormat';
 interface Choice {
@@ -28,6 +29,13 @@ export function WavExport() {
   const open = useWavExport((s) => s.open);
   const [c, setC] = useState(remembered);
   const [busy, setBusy] = useState(false);
+  // Issue #60: the error is shown in the dialog itself (a toast would sit behind the blurred backdrop).
+  const [error, setError] = useState<string | null>(null);
+  const [progress, setProgress] = useState<number | null>(null);
+  useEffect(() => {
+    renderProgress.listeners.add(setProgress);
+    return () => void renderProgress.listeners.delete(setProgress);
+  }, []);
   if (!open) return null;
   const close = () => useWavExport.setState({ open: false });
   const go = async () => {
@@ -37,14 +45,16 @@ export function WavExport() {
       // private mode: not remembered
     }
     setBusy(true);
+    setError(null);
     const s = useStore.getState();
-    s.notify(t('menu.rendering'));
     try {
       await commands.export_wav(c);
       s.notify(t('menu.wavDone'));
       close();
     } catch (e) {
-      s.notify(t('menu.wavFailed', { error: (e as Error).message }));
+      const msg = (e as Error)?.message || String(e);
+      logError(`WAV export: ${msg}`);
+      setError(msg);
     } finally {
       setBusy(false);
     }
@@ -81,6 +91,23 @@ export function WavExport() {
             </label>
           )}
           <p className="ca-note">{t('wav.hint')}</p>
+          {busy && (
+            <div className="wav-progress" role="status">
+              <span>{t('menu.rendering')}</span>
+              {progress !== null && (
+                <>
+                  <progress max={1} value={progress} />
+                  <span>{Math.round(progress * 100)}%</span>
+                </>
+              )}
+            </div>
+          )}
+          {error && (
+            <div className="wav-error" role="alert">
+              <strong>{t('wav.failed')}</strong>
+              <code>{error}</code>
+            </div>
+          )}
           <div className="row">
             <button className="btn" onClick={close} disabled={busy}>
               {t('pub.cancel')}
