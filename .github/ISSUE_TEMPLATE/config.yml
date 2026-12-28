@@ -3,3 +3,6 @@ contact_links:
   - name: Try the online demo
     url: https://iltempe.github.io/openband/
     about: Check whether it also happens in the latest version.
+  - name: Report a security vulnerability (private)
+    url: https://github.com/iltempe/openband/security/advisories/new
+    about: Please report security problems privately, not as a public issue.
