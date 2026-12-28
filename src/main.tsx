@@ -37,6 +37,7 @@ import { initTheme } from './ui/theme';
 import { copyRegion, cutRegion, pasteRegion, splitAtPlayhead } from './ui/regionEdit';
 import { toggleRecord } from './components/Toolbar';
 import { useMic, useRecSetup, ensureInputAccess, listInputs, setTrackDevice, armTrack, recordFromMic, stopMicRecording } from './recording';
+import { initInputMonitor } from './inputMonitor';
 import { initMidi, liveNoteOn, liveNoteOff, startRecording, stopRecording } from './input';
 import './lintLive';
 import { initReference } from './reference';
@@ -85,6 +86,7 @@ initPwa();
 initDiagnostics();
 connectBridge();
 initMidi();
+initInputMonitor();
 // G7: pending timestamps are upgraded when the local OpenBand is there, and every 30 minutes.
 const upgradePending = () => {
   if (useBridge.getState().protect && (useStore.getState().project.protections ?? []).some((x) => x.state === 'pending')) void import('./protect/protect').then((m) => m.upgradeProtections()).catch(() => {});

@@ -46,6 +46,18 @@ export const ReturnToStart = (p: I) => (
 export const Code = (p: I) => (
   <svg {...base(p)}><path d="M8 7l-5 5 5 5M16 7l5 5-5 5M14 4l-4 16" /></svg>
 );
+/** Issue #52: record-enable, a filled circle (as in Cubase and GarageBand; "R" means read automation there). */
+export const RecDot = (p: I) => (
+  <svg {...base(p)}><circle cx="12" cy="12" r="6" fill="currentColor" stroke="none" /></svg>
+);
+/** Issue #58: input monitoring. */
+export const Headphones = (p: I) => (
+  <svg {...base(p)}><path d="M4 15v-3a8 8 0 0 1 16 0v3" /><rect x="3" y="14" width="4.5" height="7" rx="1.5" /><rect x="16.5" y="14" width="4.5" height="7" rx="1.5" /></svg>
+);
+/** Issue #57: the pencil (draw) tool of the editor. */
+export const Pencil = (p: I) => (
+  <svg {...base(p)}><path d="M4 20l1.2-4.6L16 4.6a2 2 0 0 1 2.8 0l.6.6a2 2 0 0 1 0 2.8L8.6 18.8z" /><path d="M14 6.5l3.5 3.5" /></svg>
+);
 /** Issue #46: the arrow (select) tool. */
 export const ArrowTool = (p: I) => (
   <svg {...base(p)}><path d="M5 3l14 8-6 1.5L10 19z" /><path d="M13 12.5l4.5 6.5" /></svg>

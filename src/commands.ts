@@ -54,6 +54,7 @@ import { startABTest } from './abtest';
 import { readMeter, resetMeters } from './audio/meters';
 import { targetStatus } from './analysis/liveLoudness';
 import { currentTarget, setMonitoring, useMonitoring } from './monitoring';
+import { isMonitored, setTrackMonitor } from './inputMonitor';
 import { levelMatch } from './levelMatch';
 import { projectAt, restoreAt, timeline } from './journal';
 import { exportDawproject, importDawproject } from './interop/dawproject';
@@ -2120,7 +2121,7 @@ export const commands: Record<string, (args: P) => unknown> = {
 
   // ---------- recording ----------
 
-  arm_track: async ({ track_id, input_channel, armed, input_device }) => {
+  arm_track: async ({ track_id, input_channel, armed, input_device, monitor }) => {
     const t = requireTrack(st().project, track_id);
     // Issue #37: each audio track can record from a device of its own (by name, as the inputs list shows it).
     if (input_device !== undefined) {
@@ -2135,11 +2136,21 @@ export const commands: Record<string, (args: P) => unknown> = {
         setTrackDevice(t.id, d.id);
       }
     }
-    const a = armed === false ? armTrack(t.id, null) : input_channel !== undefined || armed === true || input_device === undefined ? armTrack(t.id, Number(input_channel ?? 1) - 1) : useRecSetup.getState().armed;
+    const onlyMonitor = monitor !== undefined && armed === undefined && input_channel === undefined && input_device === undefined;
+    const a = armed === false ? armTrack(t.id, null) : !onlyMonitor && (input_channel !== undefined || armed === true || input_device === undefined) ? armTrack(t.id, Number(input_channel ?? 1) - 1) : useRecSetup.getState().armed;
+    // Issue #58: hear the track's input live, through its effects.
+    if (monitor !== undefined) {
+      if (t.kind !== 'audio') throw new Error('Only audio tracks monitor an input');
+      setTrackMonitor(t.id, !!monitor);
+    }
     const s = useRecSetup.getState();
     const tracks = st().project.tracks;
     const label = (id: string) => s.devices.find((x) => x.id === deviceOf(s, id))?.label ?? 'default input';
-    return { armed: Object.entries(a).map(([id, ch]) => ({ track_id: id, name: tracks.find((x) => x.id === id)?.name, input_device: label(id), input_channel: ch + 1 })), inputs: s.devices.map((x) => x.label) };
+    return {
+      armed: Object.entries(a).map(([id, ch]) => ({ track_id: id, name: tracks.find((x) => x.id === id)?.name, input_device: label(id), input_channel: ch + 1 })),
+      monitored: tracks.filter((x) => x.kind === 'audio' && isMonitored(s, x.id)).map((x) => x.id),
+      inputs: s.devices.map((x) => x.label),
+    };
   },
 
   set_punch: ({ enabled, in_bar, out_bar, pre_roll_bars }) => {

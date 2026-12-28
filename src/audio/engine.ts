@@ -650,6 +650,14 @@ class AudioEngine {
     }
   }
 
+  /**
+   * Issue #58: where a live input enters a track, so it is heard through the track's effects, fader, pan
+   * and sends, as a clip on it would be. Undefined until the track's channel exists.
+   */
+  trackInput(trackId: string): Tone.ToneAudioNode | undefined {
+    return this.nodes.get(trackId)?.fx.input;
+  }
+
   /** Audio clips are transport-synced players, so they also start correctly mid-region. */
   private addAudioClip(region: Project['regions'][number], bpm: number, spans: { from: number; to: number }[]) {
     const clip = region.audio!;

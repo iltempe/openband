@@ -12,12 +12,12 @@ import { quantizeNotes, snapToScale } from './analysis/pitchtrack';
 import { scalePitchClasses } from './analysis/key';
 import { emitStudioEvent } from './events';
 import { beginFlubTake, bindPendingFlubs, flushPendingFlubs } from './flubLive';
-import { monitorLatency, punchComposite, recordingPlan, splitPasses, type Punch } from './punch';
+import { punchComposite, recordingPlan, splitPasses, type Punch } from './punch';
 import { silenceSpans } from './session/score';
 import { needsProcessing } from './audio/processed';
 import { nextTakeName, withTakes } from './takes';
-import { t } from './i18n';
 import { useReturnToStart } from './returnToStart';
+import { monitorWhileRecording } from './inputMonitor';
 
 export type MicMode = 'audio' | 'hum';
 export interface MicState {
@@ -118,8 +118,10 @@ export interface RecSetup {
   /** Armed audio tracks → the input channel each records (0-based). */
   armed: Record<string, number>;
   punch: Punch;
-  /** Hear the input while recording (with the device's latency). */
+  /** Hear the armed tracks' inputs, through their effects (with the device's latency). */
   monitor: boolean;
+  /** Issue #58: tracks heard from their input whether armed or not (the 🎧 button on the track). */
+  monitorTracks: Record<string, boolean>;
   /** Its level in the headphones, dB (voice: "more me"); listening only, never recorded. */
   monitorDb?: number;
   /** Audio track → the input device it records from (issue #37); missing: `deviceId`. */
@@ -127,7 +129,7 @@ export interface RecSetup {
   /** Whether the browser lets us name the inputs (the microphone is allowed). */
   access: 'unknown' | 'granted' | 'denied';
 }
-export const useRecSetup = create<RecSetup>(() => ({ deviceId: null, devices: [], armed: {}, punch: { enabled: false, inBeat: 0, outBeat: 8, preRollBars: 1 }, monitor: false, trackDevice: loadTrackDevices(), access: 'unknown' }));
+export const useRecSetup = create<RecSetup>(() => ({ deviceId: null, devices: [], armed: {}, punch: { enabled: false, inBeat: 0, outBeat: 8, preRollBars: 1 }, monitor: false, monitorTracks: {}, trackDevice: loadTrackDevices(), access: 'unknown' }));
 
 let watchingDevices = false;
 /**
@@ -304,19 +306,9 @@ export async function recordFromMic(o: RecordOptions): Promise<RecordResult> {
   sink.gain.value = 0;
   sink.connect(ctx.destination);
   for (const i of inputs) i.source.connect(i.node).connect(sink);
-  // Optional input monitoring, with a word about its latency.
-  let monitorGain: GainNode | null = null;
-  let stopMonitorWatch: (() => void) | undefined;
-  if (setup.monitor) {
-    monitorGain = ctx.createGain();
-    monitorGain.gain.value = 10 ** ((setup.monitorDb ?? 0) / 20);
-    for (const i of inputs) i.source.connect(monitorGain);
-    monitorGain.connect(ctx.destination);
-    const g = monitorGain;
-    stopMonitorWatch = useRecSetup.subscribe((s) => g.gain.setTargetAtTime(10 ** ((s.monitorDb ?? 0) / 20), ctx.currentTime, 0.02));
-    const lat = monitorLatency(ctx.baseLatency || 0, ctx.outputLatency || 0);
-    if (lat.noticeable) st.notify(t('rec.monitorLatency', { ms: lat.ms }));
-  }
+  // Issue #58: input monitoring runs by itself (inputMonitor.ts), through the tracks' effects; while
+  // recording, the tracks recorded are heard too when monitoring is on.
+  if (setup.monitor) monitorWhileRecording(targets.flatMap((x) => (x.trackId ? [x.trackId] : [])));
   // Issue #42: every armed track shows its take growing while it is recorded, from the moment it is kept.
   const bpp = ((2048 / ctx.sampleRate) * p.bpm) / 60;
   const live: (LiveTake & { deviceId: string | null; channel: number })[] = targets.map((x) => ({ trackId: x.trackId ?? '', start: plan.regionStart, peaks: [], beatsPerPeak: bpp, deviceId: x.deviceId, channel: x.channel }));
@@ -392,8 +384,7 @@ export async function recordFromMic(o: RecordOptions): Promise<RecordResult> {
   useStore.getState().set({ isPlaying: false });
   closeInputs();
   sink.disconnect();
-  monitorGain?.disconnect();
-  stopMonitorWatch?.();
+  monitorWhileRecording([]);
   session = null;
   useMic.setState({ state: 'processing', level: 0 });
 

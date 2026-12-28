@@ -2,6 +2,7 @@ import { RegionFlags, RulerFlags } from './Flubs';
 import { ContributionBadge } from './Ensemble';
 import { useEnsemble } from '../ensemble/engines';
 import { armTrack, useLiveTakes, useRecSetup } from '../recording';
+import { isMonitored, setTrackMonitor } from '../inputMonitor';
 import { CompPieces, LaneToolButtons, LanesButton, playsComp, splitClipAt, TakeLanes, useLaneSnap } from './TakeLanes';
 import { useAltKey } from '../hooks';
 import { GainHandle } from './ClipGain';
@@ -224,13 +225,27 @@ function Ruler({ totalBeats }: { totalBeats: number }) {
   );
 }
 
-/** R: arm an audio track to record (F25); several armed tracks record together, each from its input. */
+/**
+ * ●: arm an audio track to record (F25); several armed tracks record together, each from its input. A circle
+ * since issue #52: "R" is read automation in Cubase and most DAWs.
+ */
 function ArmButton({ trackId }: { trackId: string }) {
   const ch = useRecSetup((s) => s.armed[trackId]);
   const t = useT();
   return (
-    <button className={`ms arm ${ch !== undefined ? 'on' : ''}`} onClick={() => armTrack(trackId, ch !== undefined ? null : 0)} title={ch !== undefined ? t('rec.armedOn', { n: ch + 1 }) : t('rec.arm')}>
-      R
+    <button className={`ms arm ${ch !== undefined ? 'on' : ''}`} onClick={() => armTrack(trackId, ch !== undefined ? null : 0)} title={ch !== undefined ? t('rec.armedOn', { n: ch + 1 }) : t('rec.arm')} aria-label={t('rec.arm')} aria-pressed={ch !== undefined}>
+      <I.RecDot width={12} height={12} />
+    </button>
+  );
+}
+
+/** 🎧: hear the track's input live, through its effects (issue #58). */
+function MonitorButton({ trackId }: { trackId: string }) {
+  const on = useRecSetup((s) => isMonitored(s, trackId));
+  const t = useT();
+  return (
+    <button className={`ms mon ${on ? 'on' : ''}`} onClick={() => setTrackMonitor(trackId, !on)} title={t('rec.monitorTrack')} aria-label={t('rec.monitorTrack')} aria-pressed={on}>
+      <I.Headphones width={12} height={12} />
     </button>
   );
 }
@@ -430,6 +445,7 @@ function TrackHeader({ track, selected }: { track: Track; selected: boolean }) {
           A
         </button>
         {track.kind === 'audio' && <ArmButton trackId={track.id} />}
+        {track.kind === 'audio' && <MonitorButton trackId={track.id} />}
         {track.kind === 'audio' && <LanesButton track={track} />}
         {track.kind === 'audio' && <SyncButton trackId={track.id} />}
         {track.kind !== 'bus' && <button

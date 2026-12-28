@@ -5172,9 +5172,22 @@ div.ca-steps {
 }
 
 /* ---------- multi-input, punch (F25) ---------- */
+.ms.arm,
+.ms.mon {
+  display: grid;
+  place-items: center;
+}
+.ms.arm {
+  color: #b5545e;
+}
 .ms.arm.on {
   background: #ef4444;
   color: #fff;
+}
+/* Issue #58: the track's input is heard. */
+.ms.mon.on {
+  background: #f59e0b;
+  color: #1a1407;
 }
 .punch-range {
   position: absolute;

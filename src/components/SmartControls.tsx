@@ -16,6 +16,7 @@ import { setLowLatency, useLowLatency } from '../lowLatency';
 import { desktopNative, useNativeStatus } from '../audio/native';
 import { engine } from '../audio/engine';
 import { armTrack, setTrackDevice, useMic, useRecSetup } from '../recording';
+import { isMonitored, setTrackMonitor } from '../inputMonitor';
 import { InputSelect } from './Mic';
 import { followsTempo, outOfSync } from '../audio/clipEdit';
 import { toggleRecord } from './Toolbar';
@@ -171,7 +172,7 @@ function AudioInRow({ track }: { track: Track }) {
         <button className={`mini arm ${ch !== undefined ? 'on' : ''}`} onClick={() => armTrack(track.id, ch !== undefined ? null : 0)} title={t('rec.arm')}>
           ● {t('rec.armShort')}
         </button>
-        <button className={`mini ${setup.monitor ? 'on' : ''}`} onClick={() => useRecSetup.setState({ monitor: !setup.monitor })} title={t('rec.monitorHint')}>
+        <button className={`mini ${isMonitored(setup, track.id) ? 'on' : ''}`} onClick={() => setTrackMonitor(track.id, !isMonitored(setup, track.id))} title={t('rec.monitorTrack')}>
           🎧 {t('rec.monitorShort')}
         </button>
         <SyncToggle trackId={track.id} />

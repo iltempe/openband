@@ -3880,6 +3880,64 @@ tests.songcode = async () => {
   }
 };
 
+// v0.7.30: the open issues #52–#63.
+tests.issues730 = async () => {
+  const srv = await server({ OPENBAND_NO_UPDATE_CHECK: '1' });
+  const b = await launch(3, ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream']);
+  const fresh = async () => {
+    const p = await (await b.createBrowserContext()).newPage();
+    await p.setViewport({ width: 1440, height: 900 });
+    await p.goto(`${URL}?debug`, { waitUntil: 'networkidle0' });
+    await p.evaluate(() => document.querySelector('.welcome-choice').click());
+    await p.waitForSelector('.t-play.on', { timeout: 5000 });
+    await p.keyboard.press('Space');
+    return p;
+  };
+  try {
+    // #58: the 🎧 button makes the track's input heard through its channel, without recording.
+    const p = await fresh();
+    const id = await p.evaluate(async () => {
+      const { commands } = window.openband;
+      await commands.new_project({ name: 'Monitor', bpm: 120, key: 'C' });
+      return commands.add_track({ kind: 'audio', name: 'Voice' }).track_id;
+    });
+    const rms = () => p.evaluate((id) => new Promise((resolve) => {
+      const { engine, Tone } = window.openband;
+      const ctx = Tone.getContext().rawContext;
+      const an = ctx.createAnalyser();
+      Tone.connect(engine.trackInput(id), an);
+      // Chrome's fake microphone beeps now and then: the loudest block over 1.5 s.
+      let best = 0;
+      const d = new Float32Array(an.fftSize);
+      const iv = setInterval(() => {
+        an.getFloatTimeDomainData(d);
+        best = Math.max(best, Math.sqrt(d.reduce((a, x) => a + x * x, 0) / d.length));
+      }, 20);
+      setTimeout(() => (clearInterval(iv), an.disconnect(), resolve(best)), 1500);
+    }), id);
+    const silent = await rms();
+    await p.click(`.track-header .ms.mon`);
+    await p.waitForFunction(() => document.querySelector('.track-header .ms.mon.on'), { timeout: 3000 });
+    await new Promise((r) => setTimeout(r, 800));
+    const heard = await rms();
+    check(silent < 1e-4 && heard > 1e-3, `🎧 on a track: its input reaches the track's effects without recording (rms ${silent.toExponential(1)} → ${heard.toExponential(1)})`);
+    const viaMcp = await p.evaluate(async (id) => (await window.openband.commands.arm_track({ track_id: id, monitor: false })).monitored, id);
+    await new Promise((r) => setTimeout(r, 400));
+    const off = await rms();
+    check(viaMcp.length === 0 && off < 1e-4, `arm_track monitor=false stops it (rms ${off.toExponential(1)})`);
+    const armedOnly = await p.evaluate((id) => {
+      const { recording } = window.openband;
+      recording.armTrack(id, 0);
+      return recording.useRecSetup.getState().monitor;
+    }, id);
+    check(armedOnly === false && (await p.$('.track-header .ms.arm.on svg')) !== null, 'arming alone does not monitor; the arm button is a circle');
+    await p.close();
+  } finally {
+    await b.close();
+    srv.kill();
+  }
+};
+
 const wanted = process.argv.slice(2).length ? process.argv.slice(2) : Object.keys(tests);
 for (const name of wanted) {
   console.log(`— ${name}`);
