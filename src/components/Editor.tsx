@@ -15,6 +15,7 @@ import { useSyllablesByNote } from './Lyrics';
 import { drumLabel, useLang, useT } from '../i18n';
 import { forgetLearning, reasonText, requestGhosts, setGhostsEnabled, useGhost } from '../ghost';
 import type { SuggestKind } from '../suggest/engine';
+import { boxSelection, notesInBox, setNoteTool, useNoteTool } from '../ui/noteTools';
 
 export function Editor() {
   const project = useStore((s) => s.project);
@@ -135,6 +136,9 @@ function PianoRoll({ region, track }: { region: Region; track: Track }) {
   const [snap, setSnap] = useState(0.25);
   const lastDur = useRef(1);
   const t = useT();
+  const tool = useNoteTool((x) => x.tool);
+  // Issue #57: the box being drawn with the arrow, in grid pixels.
+  const [box, setBox] = useState<{ x0: number; y0: number; x1: number; y1: number } | null>(null);
   const syllables = useSyllablesByNote(track.id);
   const scrollRef = useRef<HTMLDivElement>(null);
   const gridRef = useRef<HTMLDivElement>(null);
@@ -203,8 +207,34 @@ function PianoRoll({ region, track }: { region: Region; track: Track }) {
     window.addEventListener('pointerup', up);
   };
 
+  /** Issue #57: with the arrow, a drag over empty grid draws a box; the notes it touches are selected. */
+  const startBox = (e: React.PointerEvent) => {
+    const rect = gridRef.current!.getBoundingClientRect();
+    const x0 = e.clientX - rect.left;
+    const y0 = e.clientY - rect.top;
+    const add = e.shiftKey;
+    const before = useStore.getState().selectedNoteIds;
+    if (!add) set({ selectedNoteIds: [] });
+    let last = { x0, y0, x1: x0, y1: y0 };
+    const pick = (b: typeof last) =>
+      notesInBox(region.notes, { fromBeat: b.x0 / ppb, toBeat: b.x1 / ppb, low: HIGH - Math.floor(Math.max(b.y0, b.y1) / ROW_H), high: HIGH - Math.floor(Math.min(b.y0, b.y1) / ROW_H) }).map((n) => n.id);
+    const move = (ev: PointerEvent) => {
+      last = { x0, y0, x1: ev.clientX - rect.left, y1: ev.clientY - rect.top };
+      setBox(last);
+      set({ selectedNoteIds: boxSelection(add ? before : [], pick(last), add) });
+    };
+    const up = () => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      setBox(null);
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+  };
+
   const onGridDown = (e: React.PointerEvent) => {
     if (e.button !== 0) return;
+    if (tool === 'select') return startBox(e);
     const { beat, pitch } = locate(e);
     const note: Note = {
       id: uid('n'),
@@ -257,6 +287,14 @@ function PianoRoll({ region, track }: { region: Region; track: Track }) {
   return (
     <div className="pr">
       <div className="pr-tools">
+        <div className="note-tools" role="radiogroup" aria-label={t('ed.tools')}>
+          <button className={`icon-btn note-tool-select ${tool === 'select' ? 'on' : ''}`} role="radio" aria-checked={tool === 'select'} onClick={() => setNoteTool('select')} title={t('ed.toolSelect')}>
+            <I.ArrowTool width={15} height={15} />
+          </button>
+          <button className={`icon-btn note-tool-pencil ${tool === 'pencil' ? 'on' : ''}`} role="radio" aria-checked={tool === 'pencil'} onClick={() => setNoteTool('pencil')} title={t('ed.toolPencil')}>
+            <I.Pencil width={15} height={15} />
+          </button>
+        </div>
         <label>{t('ed.grid')}</label>
         <select value={snap} onChange={(e) => setSnap(Number(e.target.value))}>
           <option value={1}>1/4</option>
@@ -268,7 +306,7 @@ function PianoRoll({ region, track }: { region: Region; track: Track }) {
         <label>{t('ed.zoom')}</label>
         <input type="range" min={30} max={240} value={ppb} onChange={(e) => setPpb(Number(e.target.value))} />
         <GhostTools region={region} track={track} />
-        <span className="hint">{t('ed.prHint')}</span>
+        <span className="hint">{t(tool === 'select' ? 'ed.prHintSelect' : 'ed.prHint')}</span>
       </div>
       <div className="pr-scroll" ref={scrollRef}>
         <div className="pr-inner" style={{ width: KEYS_W + viewBeats * ppb, height: PR_RULER + rows * ROW_H }}>
@@ -297,7 +335,7 @@ function PianoRoll({ region, track }: { region: Region; track: Track }) {
               })}
             </div>
             <div
-              className="pr-grid"
+              className={`pr-grid tool-${tool}`}
               ref={gridRef}
               style={{ width: viewBeats * ppb, height: rows * ROW_H, '--ppb': `${ppb}px`, '--snap': `${ppb * snap}px`, '--row': `${ROW_H}px` } as CSSProperties}
               onPointerDown={onGridDown}
@@ -337,6 +375,7 @@ function PianoRoll({ region, track }: { region: Region; track: Track }) {
               ))}
               <NotePins region={region} ppb={ppb} />
               <EditorPlayhead region={region} ppb={ppb} />
+              {box && <div className="pr-box" style={{ left: Math.min(box.x0, box.x1), top: Math.min(box.y0, box.y1), width: Math.abs(box.x1 - box.x0), height: Math.abs(box.y1 - box.y0) }} />}
             </div>
           </div>
         </div>
@@ -563,6 +602,8 @@ function Suggestions({ region, ppb }: { region: Region; ppb: number }) {
 const QKEY = 'openband.quantize';
 function QuantizeGroup({ regionId, trackId }: { regionId: string; trackId: string }) {
   const t = useT();
+  // Issue #57: with notes selected, "Region" quantizes only those.
+  const selected = useStore((s) => s.selectedNoteIds);
   const [q, setQ] = useState<{ grid: string; strength: number; swing: number }>(() => {
     try {
       return { grid: '1/16', strength: 1, swing: 0, ...JSON.parse(localStorage.getItem(QKEY) ?? '{}') };
@@ -603,8 +644,8 @@ function QuantizeGroup({ regionId, trackId }: { regionId: string; trackId: strin
           </option>
         ))}
       </select>
-      <button className="mini" onClick={() => void runCommand('quantize_region', { region_id: regionId, ...args() }, 'ui').then(done as never, fail)} title={t('ed.quantizeHint')}>
-        {t('ed.qRegion')}
+      <button className="mini" onClick={() => void runCommand('quantize_region', { region_id: regionId, ...args(), ...(selected.length ? { note_ids: selected } : {}) }, 'ui').then(done as never, fail)} title={t('ed.quantizeHint')}>
+        {selected.length ? t('ed.qSelected', { n: selected.length }) : t('ed.qRegion')}
       </button>
       <button className="mini" onClick={() => void runCommand('quantize_track', { track_id: trackId, ...args() }, 'ui').then(done as never, fail)} title={t('ed.qTrackHint')}>
         {t('ed.qTrack')}

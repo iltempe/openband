@@ -183,6 +183,11 @@ const en = {
   'gh.tagHarmony': '{chords} — Tab: on a new harmony track',
   'gh.why': 'Why this suggestion',
   'ed.prHint': 'Click: add · Drag: move · Right edge: length · Double-click: delete · ⇧ multi-select',
+  'ed.prHintSelect': 'Drag over empty grid: select notes · ⇧ adds · Delete: remove · Drag a note: move the selection',
+  'ed.tools': 'Editor tools',
+  'ed.toolSelect': 'Arrow: drag a box to select notes, then delete, quantize or move them',
+  'ed.toolPencil': 'Pencil: click to draw notes',
+  'ed.qSelected': 'Selected ({n})',
   'ed.seqHint': 'Click or drag to paint hits · ⇧ click to change accent · Space to listen',
 
   // Library
@@ -1784,6 +1789,11 @@ const it: Record<MessageKey, string> = {
   'gh.tagHarmony': '{chords} — Tab: su una nuova traccia di armonia',
   'gh.why': 'Perché questo suggerimento',
   'ed.prHint': 'Clic: aggiungi · Trascina: sposta · Bordo destro: durata · Doppio clic: elimina · ⇧ multi-selezione',
+  'ed.prHintSelect': 'Trascina sulla griglia vuota: seleziona le note · ⇧ aggiunge · Canc: elimina · Trascina una nota: sposta la selezione',
+  'ed.tools': 'Strumenti dell’editor',
+  'ed.toolSelect': 'Freccia: trascina un rettangolo per selezionare le note, poi eliminale, quantizzale o spostale',
+  'ed.toolPencil': 'Matita: clicca per disegnare le note',
+  'ed.qSelected': 'Selezione ({n})',
   'ed.seqHint': 'Clic o trascina per disegnare i colpi · ⇧ clic per cambiare l’accento · Barra spaziatrice per ascoltare',
 
   'lib.title': 'Libreria suoni',

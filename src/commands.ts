@@ -823,17 +823,22 @@ export const commands: Record<string, (args: P) => unknown> = {
     return { region_id: r.id, added: parsed.length, total: st().project.regions.find((y) => y.id === r.id)!.notes.length };
   },
 
-  remove_notes: ({ region_id, note_ids, pitch, from_beat, to_beat }) => {
+  remove_notes: ({ region_id, note_ids, pitch, from_beat, to_beat, low_pitch, high_pitch }) => {
     const p = st().project;
     const r = requireRegion(p, region_id);
     const drums = getTrack(p, r.trackId)?.kind === 'drums';
     const pitchNum = pitch !== undefined ? parsePitch(pitch, drums) : undefined;
+    const low = low_pitch !== undefined ? parsePitch(low_pitch, drums) : undefined;
+    const high = high_pitch !== undefined ? parsePitch(high_pitch, drums) : undefined;
     const ids = new Set<string>(note_ids ?? []);
     const doomed = (n: Note) => {
       if (ids.size && !ids.has(n.id)) return false;
       if (pitchNum !== undefined && n.pitch !== pitchNum) return false;
       if (from_beat !== undefined && n.start < from_beat) return false;
       if (to_beat !== undefined && n.start >= to_beat) return false;
+      // Issue #57: a box of pitches, as the editor's range select draws it.
+      if (low !== undefined && n.pitch < low) return false;
+      if (high !== undefined && n.pitch > high) return false;
       return true;
     };
     const before = r.notes.length;
@@ -873,11 +878,14 @@ export const commands: Record<string, (args: P) => unknown> = {
     return { region_id: r.id, semitones: s };
   },
 
-  quantize_region: ({ region_id, grid, strength, swing, ends }) => {
+  quantize_region: ({ region_id, grid, strength, swing, ends, note_ids }) => {
     const r = requireRegion(st().project, region_id);
     if (r.audio) throw new Error('This is an audio region: quantize works on notes (audio_to_midi turns a recording into notes)');
     const o = { grid: Number(grid ?? 0.25), strength, swing, ends };
-    const q = quantizeNotes(r.notes, r.start, o);
+    // Issue #57: only the notes given (a selection), the others stay where they are.
+    const only = (note_ids as string[] | undefined)?.length ? new Set(note_ids as string[]) : null;
+    const done = quantizeNotes(only ? r.notes.filter((n) => only.has(n.id)) : r.notes, r.start, o);
+    const q = only ? r.notes.map((n) => done.find((x) => x.id === n.id) ?? n) : done;
     st().commit((d) => void (d.regions.find((y) => y.id === r.id)!.notes = q), { label: 'Quantize' });
     return { region_id: r.id, grid: o.grid, notes_moved: movedNotes(r.notes, q) };
   },

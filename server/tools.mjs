@@ -237,12 +237,14 @@ tool('add_notes', 'Add notes to an existing region (replace: true to overwrite a
   extend: z.boolean().optional(),
 });
 
-tool('remove_notes', 'Remove notes from a region, filtered by note_ids and/or pitch and/or beat range [from_beat, to_beat). With no filter it clears the region.', {
+tool('remove_notes', 'Remove notes from a region, filtered by note_ids and/or pitch and/or beat range [from_beat, to_beat) and/or a pitch range low_pitch…high_pitch (both included): a box over the piano roll, as the editor\'s range select (e.g. delete bars 3–4 to play them again). With no filter it clears the region.', {
   region_id: z.string(),
   note_ids: z.array(z.string()).optional(),
   pitch: Pitch.optional(),
   from_beat: z.number().optional(),
   to_beat: z.number().optional(),
+  low_pitch: Pitch.optional(),
+  high_pitch: Pitch.optional(),
 });
 
 tool('update_notes', 'Change existing notes in place (keeping their ids): pitch, start (beats from region start), duration, velocity. Only the given fields change.', {
@@ -275,9 +277,10 @@ tool('map_midi_channels', 'Multitimbral setup in one call: channels 1–16 to th
   device: z.string().optional(),
   clear: z.boolean().optional(),
 });
-tool('quantize_region', 'Quantize the notes of a MIDI region to the song\'s grid: in full or by a strength, with swing, ends too. One undo step.', {
+tool('quantize_region', 'Quantize the notes of a MIDI region to the song\'s grid: in full or by a strength, with swing, ends too. note_ids: only those notes (e.g. the user\'s selection, from get_selection); the others stay. One undo step.', {
   region_id: z.string(),
   ...quantizeShape,
+  note_ids: z.array(z.string()).optional(),
 });
 tool('quantize_track', 'Quantize every MIDI region of a track (instrument or drums), or only the notes between from_bar and to_bar: same options as quantize_region. One undo step.', {
   track_id: z.string(),

@@ -3932,6 +3932,42 @@ tests.issues730 = async () => {
     }, id);
     check(armedOnly === false && (await p.$('.track-header .ms.arm.on svg')) !== null, 'arming alone does not monitor; the arm button is a circle');
     await p.close();
+
+    // #57: the arrow tool draws a box over the piano roll, Delete removes the notes it touched.
+    const q = await fresh();
+    const rid = await q.evaluate(async () => {
+      const { commands, useStore } = window.openband;
+      await commands.new_project({ name: 'Box', bpm: 120, key: 'C' });
+      const tr = commands.add_track({ kind: 'instrument', instrument: 'chip', name: 'Keys' }).track_id;
+      const r = commands.add_region({ track_id: tr, start_bar: 1, length_bars: 2, notes: [0, 1, 2, 3, 4, 5, 6, 7].map((b) => ({ pitch: 'C4', start: b, duration: 0.5, velocity: 0.8 })) });
+      useStore.getState().set({ selectedRegionId: r.region_id, bottom: 'editor' });
+      return r.region_id;
+    });
+    await q.waitForSelector('.note-tool-select');
+    await q.click('.note-tool-select');
+    const g = await q.evaluate(() => {
+      const notes = [...document.querySelectorAll('.pr-note')].map((n) => { const r = n.getBoundingClientRect(); return { left: r.left, top: r.top, bottom: r.bottom }; });
+      return { a: notes[0], b: notes[3] };
+    });
+    // From above-left of the first note to below the fourth: notes 1–4 (bar 1).
+    await q.mouse.move(g.a.left + 2, g.a.top - 6);
+    await q.mouse.down();
+    await q.mouse.move(g.b.left + 10, g.b.bottom + 6, { steps: 8 });
+    const boxShown = (await q.$('.pr-box')) !== null;
+    if (process.env.E2E_SHOT) await q.screenshot({ path: process.env.E2E_SHOT });
+    await q.mouse.up();
+    const sel = await q.evaluate(() => window.openband.useStore.getState().selectedNoteIds.length);
+    if (sel) await q.keyboard.press('Delete');
+    const left = await q.evaluate((rid) => window.openband.useStore.getState().project.regions.find((r) => r.id === rid).notes.map((n) => n.start), rid);
+    check(boxShown && sel === 4 && left.join() === '4,5,6,7', `a box over bar 1 selects its 4 notes and Delete removes them (${sel} selected, left at ${left.join(',')})`);
+    const mcp = await q.evaluate(async (rid) => {
+      const { commands } = window.openband;
+      commands.add_notes({ region_id: rid, notes: [{ pitch: 'E5', start: 4.25, duration: 0.5 }] });
+      const r = commands.remove_notes({ region_id: rid, from_beat: 4, to_beat: 8, low_pitch: 'C4', high_pitch: 'D4' });
+      return { removed: r.removed, kept: window.openband.useStore.getState().project.regions.find((x) => x.id === rid).notes.length };
+    }, rid);
+    check(mcp.removed === 4 && mcp.kept === 1, `remove_notes with a pitch box removes only the notes inside (${mcp.removed} removed, ${mcp.kept} kept)`);
+    await q.close();
   } finally {
     await b.close();
     srv.kill();
