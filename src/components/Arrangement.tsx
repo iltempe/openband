@@ -1,7 +1,7 @@
 import { RegionFlags, RulerFlags } from './Flubs';
 import { ContributionBadge } from './Ensemble';
 import { useEnsemble } from '../ensemble/engines';
-import { armTrack, useLiveTakes, useRecSetup } from '../recording';
+import { armTrack, useRecSetup } from '../recording';
 import { isMonitored, setTrackMonitor } from '../inputMonitor';
 import { CompPieces, LaneToolButtons, LanesButton, playsComp, splitClipAt, TakeLanes, useLaneSnap } from './TakeLanes';
 import { useAltKey } from '../hooks';
@@ -26,6 +26,7 @@ import { findInstrument } from '../audio/instruments';
 import { revealIn, usePosition } from '../hooks';
 import { commands } from '../commands';
 import * as I from './Icons';
+import { LiveTakeView } from './LiveTake';
 import { Waveform } from './Audio';
 import { AutomationLanes, setLaneKeys } from './AutomationLane';
 import { setTrackWrite, useAutoWrite, writesTrack } from '../autoWrite';
@@ -606,46 +607,6 @@ function ClipGainHandle({ region }: { region: Region }) {
 }
 
 /** Issue #42: the take being recorded on this track, growing with its waveform as the audio comes in. */
-function LiveTakeView({ trackId, zoom }: { trackId: string; zoom: number }) {
-  const take = useLiveTakes((s) => s.takes.find((x) => x.trackId === trackId));
-  const v = useLiveTakes((s) => s.v);
-  const t = useT();
-  const ref = useRef<HTMLCanvasElement>(null);
-  const width = take ? Math.max(2, take.peaks.length * take.beatsPerPeak * zoom) : 0;
-  useEffect(() => {
-    const canvas = ref.current;
-    if (!canvas || !take) return;
-    const w = Math.round(width);
-    const h = canvas.clientHeight;
-    if (!w || !h) return;
-    const dpr = window.devicePixelRatio || 1;
-    canvas.width = Math.round(w * dpr);
-    canvas.height = Math.round(h * dpr);
-    const g = canvas.getContext('2d')!;
-    g.scale(dpr, dpr);
-    g.fillStyle = getComputedStyle(canvas).color;
-    const mid = h / 2;
-    const per = take.beatsPerPeak * zoom;
-    for (let x = 0; x < w; x++) {
-      const a = Math.floor(x / per);
-      const b = Math.max(a + 1, Math.floor((x + 1) / per));
-      let m = 0;
-      for (let i = a; i < b && i < take.peaks.length; i++) if (take.peaks[i] > m) m = take.peaks[i];
-      const amp = m * (mid - 1);
-      g.fillRect(x, mid - amp, 1, Math.max(1, amp * 2));
-    }
-  }, [take, v, width, zoom]);
-  if (!take) return null;
-  return (
-    <div className="region audio live-take" style={{ left: take.start * zoom, width }} aria-label={t('rec.liveTake')}>
-      <div className="region-head">
-        <span className="region-title">● {t('rec.liveTake')}</span>
-      </div>
-      <canvas ref={ref} className="waveform region-body" />
-    </div>
-  );
-}
-
 function AudioPreview({ region }: { region: Region }) {
   const bpm = useStore((s) => s.project.bpm);
   const clip = region.audio!;

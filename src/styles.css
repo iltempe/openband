@@ -6890,7 +6890,7 @@ div.ca-steps {
   position: absolute;
   top: 0;
   bottom: 0;
-  pointer-events: none;
+  overflow: hidden;
   background: color-mix(in srgb, var(--track) 38%, transparent);
   box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--track) 85%, #fff);
   border-radius: 4px;
@@ -7322,4 +7322,31 @@ div.ca-steps {
 .ms.auto-w.on {
   background: #ef4444;
   color: #fff;
+}
+
+/* Issues #61, #63: each slice a lane plays is a clip of its own: its gain handle, its place. */
+.lane-use .piece-wave {
+  opacity: 0.85;
+  background: color-mix(in srgb, var(--track) 30%, var(--region-base));
+}
+.lane-use.moved {
+  box-shadow: inset 0 0 0 1.5px #fff;
+}
+.lane-use.shifting {
+  outline: 1px dashed #fff;
+  outline-offset: -1px;
+  background: color-mix(in srgb, var(--track) 50%, transparent);
+}
+.lane-use .clip-gain {
+  top: 1px;
+}
+
+/* Issue #53: the take being recorded, on a lane of its own. */
+.live-take.on-lane {
+  position: absolute;
+  z-index: 3;
+}
+.lanes-rec {
+  color: #ff6b7a;
+  font-weight: 700;
 }

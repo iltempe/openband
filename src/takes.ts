@@ -5,6 +5,12 @@ export interface CompSegment {
   from_beat: number;
   to_beat: number;
   take_id: string;
+  /**
+   * Issue #61: this slice's own clip gain (× the take's), 1 when missing. Issue #63: how far this slice was
+   * moved, in beats (later > 0): it plays its take's audio from `shift` beats before where it sits.
+   */
+  gain?: number;
+  shift?: number;
 }
 
 /** Shortest note kept when comping cuts one at a segment boundary (a 64th). */
@@ -112,8 +118,8 @@ export function compAudioPcm(sources: Record<string, PcmSource>, segments: CompS
   const n = Math.max(1, Math.round(lengthBeats * spb * sr));
   const out = new Float32Array(n);
   const h = Math.max(1, Math.round((fade * sr) / 2));
-  const read = (src: PcmSource, i: number) => {
-    const j = (src.offset + i / sr) * src.sampleRate;
+  const read = (src: PcmSource, i: number, shiftS = 0) => {
+    const j = (src.offset + i / sr - shiftS) * src.sampleRate;
     const k = Math.floor(j);
     if (k < 0 || k >= src.pcm.length) return 0;
     const a = src.pcm[k];
@@ -134,7 +140,7 @@ export function compAudioPcm(sources: Record<string, PcmSource>, segments: CompS
       let w = 1;
       if (joinIn && i < a + h) w *= Math.sin((((i - (a - h) + 0.5) / (2 * h)) * Math.PI) / 2);
       if (joinOut && i >= b - h) w *= Math.cos((((i - (b - h) + 0.5) / (2 * h)) * Math.PI) / 2);
-      out[i] += read(src, i) * w;
+      out[i] += read(src, i, (s.shift ?? 0) * spb) * w * (s.gain ?? 1);
     }
   });
   return out;
@@ -147,6 +153,79 @@ export function paintSegment(segments: CompSegment[], from: number, to: number, 
   if (!(b > a)) return segments.map((s) => ({ ...s }));
   const rest = segments.flatMap((s) => (s.to_beat <= a || s.from_beat >= b ? [{ ...s }] : [...(s.from_beat < a ? [{ ...s, to_beat: a }] : []), ...(s.to_beat > b ? [{ ...s, from_beat: b }] : [])]));
   return [...rest, { from_beat: a, to_beat: b, take_id: takeId }].sort((x, y) => x.from_beat - y.from_beat);
+}
+
+// ---------------------------------------------------------------- slices as clips (issues #61, #62, #63)
+
+/** The segment that sits at `beat`, if any (its index). */
+export const segmentAt = (segments: CompSegment[], beat: number) => segments.findIndex((s) => beat >= s.from_beat - 1e-9 && beat < s.to_beat - 1e-9);
+
+/**
+ * Issue #63: move the slice at `beat` on a take's lane by `by` beats, as a clip of its own: its edges and its
+ * audio move together, what it lands on is cut away from the other slices, and where it was is left silent.
+ * A slice that was playing another take is given to this take first. The result may reach outside the
+ * region (before 0 or past its end): the caller extends the region or trims it (issue #62).
+ */
+export function movePiece(segments: CompSegment[], beat: number, takeId: string, by: number): CompSegment[] {
+  const i = segmentAt(segments, beat);
+  if (i < 0 || !by) return segments.map((s) => ({ ...s }));
+  const s = segments[i];
+  const own = s.take_id === takeId ? s : { from_beat: s.from_beat, to_beat: s.to_beat, take_id: takeId };
+  const moved: CompSegment = { ...own, from_beat: +(s.from_beat + by).toFixed(6), to_beat: +(s.to_beat + by).toFixed(6), shift: +((own.shift ?? 0) + by).toFixed(6) };
+  const a = moved.from_beat;
+  const b = moved.to_beat;
+  const rest = segments
+    .filter((_, k) => k !== i)
+    .flatMap((x) => (x.to_beat <= a || x.from_beat >= b ? [{ ...x }] : [...(x.from_beat < a ? [{ ...x, to_beat: a }] : []), ...(x.to_beat > b ? [{ ...x, from_beat: b }] : [])]));
+  return [...rest, moved].sort((x, y) => x.from_beat - y.from_beat);
+}
+
+/** Issue #61: the slice at index `i` with its own clip gain (linear, × the take's). */
+export function setPieceGain(segments: CompSegment[], i: number, gain: number): CompSegment[] {
+  return segments.map((s, k) => {
+    if (k !== i) return { ...s };
+    const g = Math.max(0, Math.min(4, gain));
+    const { gain: _, ...rest } = s;
+    return Math.abs(g - 1) < 1e-4 ? rest : { ...rest, gain: +g.toFixed(4) };
+  });
+}
+
+/** Segments kept inside [0, length]: those outside go, those across an edge are cut there. */
+export function clipSegments(segments: CompSegment[], length: number): CompSegment[] {
+  return segments.flatMap((s) => {
+    const a = Math.max(0, s.from_beat);
+    const b = Math.min(length, s.to_beat);
+    return b - a > 1e-6 ? [{ ...s, from_beat: a, to_beat: b }] : [];
+  });
+}
+
+/** Segments after the region grew by `d` beats on the left: everything sits `d` later in it. */
+export const shiftSegments = (segments: CompSegment[], d: number): CompSegment[] => segments.map((s) => ({ ...s, from_beat: +(s.from_beat + d).toFixed(6), to_beat: +(s.to_beat + d).toFixed(6) }));
+
+/**
+ * Issue #62: the first and last sample louder than `thresholdDb` (−50 dBFS by default, above a typical noise
+ * floor) between `from` and `to` (sample indexes), or null when it is all silence there.
+ */
+export function audibleSpan(pcm: Float32Array, from: number, to: number, thresholdDb = -50): { first: number; last: number } | null {
+  const lim = 10 ** (thresholdDb / 20);
+  const a = Math.max(0, Math.floor(from));
+  const b = Math.min(pcm.length, Math.ceil(to));
+  let first = -1;
+  for (let i = a; i < b; i++) if (Math.abs(pcm[i]) > lim) { first = i; break; }
+  if (first < 0) return null;
+  let last = first;
+  for (let i = b - 1; i > first; i--) if (Math.abs(pcm[i]) > lim) { last = i; break; }
+  return { first, last };
+}
+
+/**
+ * Issue #62: how far a region must grow so that audible audio moved past its edges is heard. `before` and
+ * `after` are the beats of sound found before 0 and past `length` (0 when none), snapped outward to `grid`;
+ * the left side never goes before the song's start.
+ */
+export function growth(before: number, after: number, regionStart: number, grid = 0.25): { left: number; right: number } {
+  const snapUp = (x: number) => (x > 1e-6 ? Math.ceil(x / grid - 1e-6) * grid : 0);
+  return { left: Math.min(snapUp(before), Math.max(0, regionStart)), right: snapUp(after) };
 }
 
 /** Click on a take's lane at `beat`: the segment there (between two cuts) now plays from that take. */

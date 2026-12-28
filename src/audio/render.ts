@@ -275,9 +275,14 @@ async function renderUncached(p: Project, o: RenderOptions): Promise<AudioBuffer
           // Only where no clip on top covers it (issue #11); a clip already playing at fromBeat starts from
           // the right point inside the (processed) sample.
           for (const span of audibleOf.get(region.id) ?? []) {
-            const from = Math.max(span.from, fromBeat);
+            let from = Math.max(span.from, fromBeat);
+            let offset = clip.offset * processingOf(clip, p.bpm).factor + secs(from - region.start);
+            // A take moved later than its file's start (issues #46, #62): silence first.
+            if (offset < 0) {
+              from += (-offset * p.bpm) / 60;
+              offset = 0;
+            }
             if (from >= Math.min(span.to, toBeat)) continue;
-            const offset = clip.offset * processingOf(clip, p.bpm).factor + secs(from - region.start);
             const dur = Math.min(secs(span.to - from), buffer.duration - offset);
             if (dur <= 0) continue;
             const player = new Tone.Player({ url: new Tone.ToneAudioBuffer(buffer), fadeIn: 0.004, fadeOut: 0.01 }).connect(inst.output);

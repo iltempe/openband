@@ -667,16 +667,17 @@ tool('delete_take', 'Delete a take from a region.', { region_id: z.string(), tak
 
 tool('comp_takes', 'Build a "Comp" take from stretches of several takes: segments [{from_beat, to_beat, take_id}] in beats from the region start, non-overlapping. MIDI: notes are cut at the segment boundaries. Audio (as on Cubase\'s lanes): each stretch plays from its take, joined with 10 ms crossfades, silence where no segment is; calling it again on the same region rebuilds the same Comp take. The comp becomes active. To use one whole take, set_active_take is enough.', {
   region_id: z.string(),
-  segments: z.array(z.object({ from_beat: z.number().min(0), to_beat: z.number().min(0), take_id: z.string() })).min(1),
+  segments: z.array(z.object({ from_beat: z.number().min(0), to_beat: z.number().min(0), take_id: z.string(), gain: z.number().min(0).max(4).optional().describe('Audio: this slice\'s own clip gain, × the take\'s (1 = unchanged)'), shift: z.number().optional().describe('Audio: this slice plays its take\'s audio from this many beats earlier (a slice moved later by that much)') })).min(1),
   name: z.string().optional(),
 });
 
-tool('set_take_clip', 'An audio take as a clip of its own, as on Cubase\'s lanes: its clip gain (gain_db, -48 = silence, up to +6) and where it sits (shift_beats moves it later, negative earlier; or offset_seconds, where in its file the region starts). Works on any take, playing or not; when the comp plays that take, the comp is rebuilt (comp_rebuilt). The comp take itself has no clip of its own: change the takes it is made of. list_takes gives each take\'s gain_db and offset_seconds and the comp\'s segments.', {
+tool('set_take_clip', 'An audio take as a clip of its own, as on Cubase\'s lanes: its clip gain (gain_db, -48 = silence, up to +6) and where it sits (shift_beats moves it later, negative earlier; or offset_seconds, where in its file the region starts). Works on any take, playing or not; when the comp plays that take, the comp is rebuilt (comp_rebuilt). The comp take itself has no clip of its own: change the takes it is made of. list_takes gives each take\'s gain_db and offset_seconds and the comp\'s segments. With at_beat (beats from the region start), only the slice of that take\'s lane there (between two cuts of the comp) changes, as a clip of its own: gain_db is that slice\'s gain (it must be playing this take), shift_beats moves that slice alone, edges and audio, leaving silence where it was (a slice that played another take is given to this one); the comp is rebuilt. When the playing take or a slice is moved past the clip\'s start or end and there is sound there (above −50 dBFS), the clip grows to hold it (region_grew).', {
   region_id: z.string(),
   take_id: z.string(),
-  gain_db: z.number().min(-48).max(6.03).optional(),
+  gain_db: z.number().min(-48).max(12).optional(),
   shift_beats: z.number().optional(),
   offset_seconds: z.number().optional(),
+  at_beat: z.number().min(0).optional(),
 });
 
 tool('set_song_code', `Write the song as code (song code): one part per line, applied to the project. Each part gets a track of its own, rewritten whenever the code is applied again; other tracks are left alone; parts taken out lose their track. While the song plays the change lands at the next bar (at_next_bar false: at once), so it can be played live. A mistake changes nothing and the error names its line. apply false: only check it. The language (nothing is run as JavaScript):

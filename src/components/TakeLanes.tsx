@@ -1,17 +1,20 @@
 // Take lanes and the comp tool (issue #35, as on Cubase): under an audio track, one lane per take of its
 // clips. With the comp tool: click a take inside a segment of the comp to hear that take there; drag across a
 // lane to give that stretch to the take; Alt-click cuts the comp; drag a cut to move it on every lane (#50).
-// With the arrow (#46): drag a take to move it in time. Each take has its own clip gain (#45), and on the
-// track the comp shows one clip per stretch, each with its take's gain and place.
+// With the arrow (#46): drag a take to move it in time; once the lanes are sliced, a drag moves only the slice
+// under the pointer (#63). Each slice the comp plays has its own clip gain (#61; the whole take's when the lane
+// isn't sliced), and on the track the comp shows one clip per slice, each with its own gain and place.
 import { useState, type CSSProperties } from 'react';
 import type { Region, Take, Track } from '../types';
 import { useStore } from '../store';
 import { runCommand } from '../commands';
-import { compCuts, cutSegment, moveCut, paintSegment, pickSegment, type CompSegment } from '../takes';
+import { compCuts, cutSegment, moveCut, paintSegment, pickSegment, segmentAt, type CompSegment } from '../takes';
 import { useSnap } from '../ui/regionEdit';
 import { hoverLanes, pickLaneTool, useLaneTool, type LaneTool } from '../laneTool';
 import { useAltKey } from '../hooks';
 import { Waveform } from './Audio';
+import { LiveTakeView } from './LiveTake';
+import { useLiveTakes } from '../recording';
 import { GainHandle } from './ClipGain';
 import { useT } from '../i18n';
 import * as I from './Icons';
@@ -39,8 +42,15 @@ const apply = (r: Region, segments: CompSegment[]) => {
   if (segments.length === 1 && segments[0].from_beat <= 1e-6 && segments[0].to_beat >= r.length - 1e-6 && !playsComp(r)) return runCommand('set_active_take', { region_id: r.id, take_id: segments[0].take_id }, 'ui').catch(notify);
   return runCommand('comp_takes', { region_id: r.id, segments }, 'ui').catch(notify);
 };
-/** A take's clip changed by hand: its gain, or moved by `shift` beats. */
-export const setTakeClip = (r: Region, take: Take, change: { gain?: number; shift_beats?: number }) => runCommand('set_take_clip', { region_id: r.id, take_id: take.id, ...change }, 'ui').catch(notify);
+/**
+ * A take's clip changed by hand: its gain, or moved by `shift` beats. With `at_beat`, only the slice of its
+ * lane there (issues #61, #63): that slice's gain, or that slice moved alone.
+ */
+export const setTakeClip = (r: Region, take: Take, change: { gain?: number; shift_beats?: number; at_beat?: number }) => runCommand('set_take_clip', { region_id: r.id, take_id: take.id, ...change }, 'ui').catch(notify);
+/** Whether the lanes of a clip are sliced (the comp has cuts): then a drag moves one slice, not the take. */
+const sliced = (r: Region) => currentSegments(r).length > 1;
+/** A point safely inside a slice, to name it (its start can sit on a cut). */
+const inside = (s: CompSegment) => s.from_beat + Math.min(1e-3, (s.to_beat - s.from_beat) / 2);
 /** Split a clip at a beat on the song (Alt-click with the arrow, #49). */
 export const splitClipAt = (r: Region, beat: number) => {
   if (beat <= r.start + 1e-6 || beat >= r.start + r.length - 1e-6) return;
@@ -91,7 +101,9 @@ export function LaneToolButtons() {
 type Drag =
   | { kind: 'paint'; regionId: string; lane: number; from: number; to: number }
   | { kind: 'cut'; regionId: string; at: number; to: number }
-  | { kind: 'shift'; regionId: string; lane: number; by: number };
+  | { kind: 'shift'; regionId: string; lane: number; by: number }
+  /** Issue #63: one slice of a lane moved alone. */
+  | { kind: 'piece'; regionId: string; lane: number; from: number; to: number; by: number };
 
 export function TakeLanes({ track }: { track: Track }) {
   const t = useT();
@@ -105,9 +117,12 @@ export function TakeLanes({ track }: { track: Track }) {
   const [drag, setDrag] = useState<Drag | null>(null);
   const [hover, setHover] = useState<{ regionId: string; lane: number; x: number; nearCut: number | null } | null>(null);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
+  // Issue #53: while this track records, the new take grows on a lane of its own below the others.
+  const recording = useLiveTakes((s) => s.takes.some((x) => x.trackId === track.id));
   if (!open || track.kind !== 'audio') return null;
   const clips = regions.filter((r) => r.trackId === track.id && r.audio && laneTakes(r).length);
-  const lanes = Math.max(0, ...clips.map((r) => laneTakes(r).length));
+  const taken = Math.max(0, ...clips.map((r) => laneTakes(r).length));
+  const lanes = taken + (recording ? 1 : 0);
   const close = () => useStore.getState().set({ takeLanes: { ...useStore.getState().takeLanes, [track.id]: false } });
   const style = { height: Math.max(1, lanes) * LANE_H, '--track': track.color } as CSSProperties;
   const clamp = (r: Region, b: number) => Math.max(0, Math.min(r.length, b));
@@ -124,12 +139,17 @@ export function TakeLanes({ track }: { track: Track }) {
     const x0 = e.clientX;
     const from = snapped(r, beatOf(e.clientX));
     const grabbed = tool === 'comp' && !e.altKey ? cutNear(r, beatOf(e.clientX)) : null;
+    const at0 = clamp(r, beatOf(e.clientX));
+    // Issue #63: on sliced lanes the arrow moves the slice under the pointer, not the whole take.
+    const slice = tool === 'select' && sliced(r) ? currentSegments(r)[segmentAt(currentSegments(r), at0)] : undefined;
     let moved = false;
     const move = (ev: PointerEvent) => {
       if (!moved && Math.abs(ev.clientX - x0) < 4) return;
       moved = true;
+      const by = Math.round((ev.clientX - x0) / zoom / snap) * snap;
       if (grabbed !== null) setDrag({ kind: 'cut', regionId: r.id, at: grabbed, to: snapped(r, beatOf(ev.clientX)) });
-      else if (tool === 'select') setDrag({ kind: 'shift', regionId: r.id, lane, by: Math.round((ev.clientX - x0) / zoom / snap) * snap });
+      else if (slice) setDrag({ kind: 'piece', regionId: r.id, lane, from: slice.from_beat, to: slice.to_beat, by });
+      else if (tool === 'select') setDrag({ kind: 'shift', regionId: r.id, lane, by });
       else setDrag({ kind: 'paint', regionId: r.id, lane, from, to: snapped(r, beatOf(ev.clientX)) });
     };
     const up = (ev: PointerEvent) => {
@@ -149,7 +169,7 @@ export function TakeLanes({ track }: { track: Track }) {
       }
       if (tool === 'select') {
         const by = Math.round((ev.clientX - x0) / zoom / snap) * snap;
-        if (moved && by) void setTakeClip(r, take, { shift_beats: by });
+        if (moved && by) void setTakeClip(r, take, slice ? { shift_beats: by, at_beat: inside(slice) } : { shift_beats: by });
         return;
       }
       void apply(r, moved && at !== from ? paintSegment(segs, from, at, take.id) : pickSegment(segs, clamp(r, beatOf(ev.clientX)), take.id));
@@ -174,7 +194,7 @@ export function TakeLanes({ track }: { track: Track }) {
                 <I.Close width={12} height={12} />
               </button>
             )}
-            <span>{lanes ? t('lanes.lane', { n: k + 1 }) : t('lanes.none')}</span>
+            <span className={recording && k === taken ? 'lanes-rec' : ''}>{recording && k === taken ? t('lanes.recordingLane', { n: k + 1 }) : lanes ? t('lanes.lane', { n: k + 1 }) : t('lanes.none')}</span>
           </div>
         ))}
       </div>
@@ -214,10 +234,25 @@ export function TakeLanes({ track }: { track: Track }) {
                   <Waveform sampleId={take.audio!.sampleId} offset={take.audio!.offset} seconds={seconds} gain={take.audio!.gain} className="lane-wave" />
                 </div>
                 <span className="lane-take-name">{take.name}</span>
-                <GainHandle gain={take.audio!.gain} className="lane-gain" onEnd={(g) => void setTakeClip(r, take, { gain: g })} />
-                {used.map((s, i) => (
-                  <div key={i} className="lane-use" style={{ left: s.from_beat * zoom, width: (s.to_beat - s.from_beat) * zoom }} />
-                ))}
+                {/* Issue #61: one clip gain per slice the take plays; the whole take's when it plays none. */}
+                {!used.length && <GainHandle gain={take.audio!.gain} className="lane-gain" onEnd={(g) => void setTakeClip(r, take, { gain: g })} />}
+                {used.map((s, i) => {
+                  const piece = drag?.kind === 'piece' && drag.regionId === r.id && drag.lane === k && Math.abs(drag.from - s.from_beat) < 1e-6 ? drag.by : 0;
+                  const g = take.audio!.gain * (s.gain ?? 1);
+                  return (
+                    <div key={i} className={`lane-use ${s.shift ? 'moved' : ''} ${piece ? 'shifting' : ''}`} style={{ left: (s.from_beat + piece) * zoom, width: (s.to_beat - s.from_beat) * zoom }} data-slice={i}>
+                      {(s.shift || s.gain !== undefined || piece) && (
+                        <Waveform sampleId={take.audio!.sampleId} offset={take.audio!.offset + ((s.from_beat - (s.shift ?? 0)) * 60) / bpm} seconds={((s.to_beat - s.from_beat) * 60) / bpm} gain={g} className="lane-wave piece-wave" />
+                      )}
+                      {sliced(r) && <GainHandle gain={g} className="lane-gain" onEnd={(v) => void setTakeClip(r, take, { gain: v, at_beat: inside(s) })} />}
+                      {piece !== 0 && <span className="lane-shift">{`${piece > 0 ? '+' : '−'}${Math.abs(piece)} ${t('lanes.beats')}`}</span>}
+                    </div>
+                  );
+                })}
+                {!sliced(r) && used.length > 0 && <GainHandle gain={take.audio!.gain * (used[0].gain ?? 1)} className="lane-gain" onEnd={(g) => void setTakeClip(r, take, { gain: g })} />}
+                {drag?.kind === 'piece' && drag.regionId === r.id && drag.lane === k && !used.some((s) => Math.abs(drag.from - s.from_beat) < 1e-6) && (
+                  <div className="lane-use shifting" style={{ left: (drag.from + drag.by) * zoom, width: (drag.to - drag.from) * zoom }} />
+                )}
                 {segs.slice(1).map((s, i) => (
                   <div key={`c${i}`} className={`lane-cut ${drag?.kind === 'cut' && drag.regionId === r.id ? 'moving' : ''}`} style={{ left: s.from_beat * zoom }} />
                 ))}
@@ -228,6 +263,7 @@ export function TakeLanes({ track }: { track: Track }) {
             );
           });
         })}
+        {recording && <LiveTakeView trackId={track.id} zoom={zoom} lane={{ top: taken * LANE_H + 2, height: LANE_H - 4, label: t('lanes.recordingLane', { n: taken + 1 }) }} />}
         {menu && <LaneToolMenu at={menu} onClose={() => setMenu(null)} />}
       </div>
     </div>
@@ -284,7 +320,8 @@ export function CompPieces({ region }: { region: Region }) {
       window.removeEventListener('pointerup', up);
       setShift(null);
       if (e.altKey && !moved) return void splitClipAt(region, region.start + Math.round((ev.clientX - box.left) / zoom / snap) * snap);
-      if (moved && by) void setTakeClip(region, take, { shift_beats: by });
+      // Issue #63: the piece moves alone, not every stretch of its take.
+      if (moved && by) void setTakeClip(region, take, { shift_beats: by, at_beat: inside(segs[index]) });
     };
     window.addEventListener('pointermove', move);
     window.addEventListener('pointerup', up);
@@ -306,7 +343,7 @@ export function CompPieces({ region }: { region: Region }) {
             data-take={take.name}
           >
             <span className="comp-piece-name">{take.name}</span>
-            <GainHandle gain={take.audio.gain} className="piece-gain" onStart={() => useStore.getState().selectRegion(region)} onEnd={(g) => void setTakeClip(region, take, { gain: g })} />
+            <GainHandle gain={take.audio.gain * (s.gain ?? 1)} className="piece-gain" onStart={() => useStore.getState().selectRegion(region)} onEnd={(g) => void setTakeClip(region, take, { gain: g, at_beat: inside(s) })} />
             {by !== 0 && <span className="lane-shift">{`${by > 0 ? '+' : '−'}${Math.abs(by)} ${t('lanes.beats')}`}</span>}
           </div>
         );

@@ -3620,7 +3620,8 @@ tests.takes = async () => {
       const take = (n) => r.takes.find((t) => t.name === n);
       const name = (id) => r.takes.find((t) => t.id === id).name;
       const past = window.openband.useStore.getState().past;
-      return { id: r.id, segs: r.comp.segments.map((s) => `${s.from_beat}-${+s.to_beat.toFixed(2)}:${name(s.take_id)}`).join(' '), compSample: r.audio.sampleId, t1: take('Take 1').audio, t2: take('Take 2').audio, regions: regions.length, steps: past.length, last: past.at(-1)?.label };
+      const seg = (n) => r.comp.segments.find((s) => name(s.take_id) === n);
+      return { id: r.id, segs: r.comp.segments.map((s) => `${s.from_beat}-${+s.to_beat.toFixed(2)}:${name(s.take_id)}`).join(' '), compSample: r.audio.sampleId, t1: take('Take 1').audio, t2: take('Take 2').audio, s1: seg('Take 1'), s2: seg('Take 2'), regions: regions.length, steps: past.length, last: past.at(-1)?.label };
     }, vox);
     // The comp is rebuilt after a gesture (encode, store): wait for it rather than a fixed time (slower runners).
     const compChanged = async (from, ms = 8000) => {
@@ -3638,12 +3639,14 @@ tests.takes = async () => {
     const tb2 = await (await p.$$('.lane-take'))[1].boundingBox();
     await p.mouse.move(tb2.x + 40 * 5, tb2.y + 30);
     await p.mouse.down();
-    await p.mouse.move(tb2.x + 40 * 6, tb2.y + 30, { steps: 5 });
+    await p.mouse.move(tb2.x + 40 * 4, tb2.y + 30, { steps: 5 });
     await p.mouse.up();
     const shifted = await compChanged(before);
     const stays = await p.evaluate(() => !!document.querySelector('.lane-tool-select.on'));
     check(toolOver && stays, 'the comp tool is chosen over the lanes and shown; the arrow chosen by hand stays (#46)');
-    check(Math.abs(shifted.t2.offset - (before.t2.offset - 0.5)) < 1e-6 && shifted.t1.offset === before.t1.offset && shifted.steps > before.steps && shifted.last === 'Comp', `with the arrow, dragging a take moves it alone and the comp follows (#46: offset ${before.t2.offset} → ${shifted.t2.offset} s, then "${shifted.last}")`);
+    // #63: the lanes are sliced, so the arrow moves only the slice of Take 2 under the pointer (a beat earlier),
+    // with its audio; the take itself and Take 1's place stay, and Take 1's slice is cut where it lands.
+    check(shifted.t2.offset === before.t2.offset && shifted.t1.offset === before.t1.offset && shifted.s2?.shift === -1 && /2-3:Take 1 3-7:Take 2/.test(shifted.segs) && shifted.last === 'Comp', `with the arrow, dragging a slice moves only that slice and the comp follows (#46, #63: ${before.segs} → ${shifted.segs})`);
     // #45: the comp on the track is one clip per stretch, each with its take's own clip gain; each lane has one too.
     const pieces = await p.$$(`[data-track-id="${inputs.vox}"] .comp-piece`);
     const laneGains = (await p.$$('.lane-take .clip-gain')).length;
@@ -3657,7 +3660,8 @@ tests.takes = async () => {
     const gained = await compChanged(shifted);
     const db = (g) => 20 * Math.log10(g);
     check(pieces.length === segList(shifted).length && laneGains >= 3, `the comp shows one clip per stretch on its track (#45: ${pieces.length} clips, ${laneGains} lane gains)`);
-    check(Math.abs(db(gained.t1.gain) - db(shifted.t1.gain) + 6) < 0.6 && gained.t2.gain === shifted.t2.gain && gained.compSample !== shifted.compSample, `a stretch's gain is its take's, not the whole comp's (#45: Take 1 ${db(gained.t1.gain).toFixed(1)} dB, Take 2 ${db(gained.t2.gain).toFixed(1)} dB)`);
+    // #61: a slice's gain is its own: not the whole comp's, not the whole take's.
+    check(Math.abs(db(gained.s1?.gain ?? 1) + 6) < 0.6 && gained.t1.gain === shifted.t1.gain && gained.t2.gain === shifted.t2.gain && gained.compSample !== shifted.compSample, `a slice's gain is its own, not its take's or the comp's (#45, #61: slice ${db(gained.s1?.gain ?? 1).toFixed(1)} dB, Take 1 ${db(gained.t1.gain).toFixed(1)} dB)`);
     const viaAi = await p.evaluate(async (id) => {
       const { commands } = window.openband;
       const r = await commands.set_take_clip({ region_id: id, take_id: 'Take 2', gain_db: -3 });
@@ -3710,7 +3714,7 @@ tests.takes = async () => {
       const vox = useStore.getState().project.tracks.find((t) => t.name === 'Vox')?.id;
       useStore.getState().set({ takeLanes: { [vox]: true } });
       await new Promise((r) => setTimeout(r, 1500));
-      return { lanes: document.querySelectorAll('.lane-take').length, waves: document.querySelectorAll('.lane-take canvas.waveform').length, missing: document.querySelectorAll('.lane-take .wave-missing').length };
+      return { lanes: document.querySelectorAll('.lane-take').length, waves: document.querySelectorAll('.lane-take > .lane-content canvas.waveform').length, missing: document.querySelectorAll('.lane-take .wave-missing').length };
     });
     check(reloaded.lanes >= 3 && reloaded.waves === reloaded.lanes && reloaded.missing === 0, `after a reload the lanes show every take with its audio (#51: ${reloaded.lanes} lanes, ${reloaded.missing} missing)`);
   } finally {
@@ -3983,6 +3987,7 @@ tests.issues730 = async () => {
     });
     await a.click('.track-header .ms.auto');
     await a.waitForSelector('.auto-row[data-lane="mix:volume"] .auto-point');
+    await new Promise((r) => setTimeout(r, 400));
     const lanesOpen = await a.$$eval('.auto-row', (r) => r.map((x) => x.dataset.lane));
     const pts = await a.$$eval('.auto-row[data-lane="mix:volume"] .auto-point', (c) => c.map((x) => { const r = x.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; }));
     const lane = await a.$eval('.auto-row[data-lane="mix:volume"] .auto-svg', (x) => { const r = x.getBoundingClientRect(); return { top: r.top, bottom: r.bottom }; });
@@ -3992,9 +3997,10 @@ tests.issues730 = async () => {
     await a.mouse.move(pts[3].x + 8, lane.bottom - 2, { steps: 8 });
     await a.mouse.up();
     const nSel = await a.$$eval('.auto-row[data-lane="mix:volume"] .auto-point.selected', (c) => c.length);
+    if (nSel !== 3) console.log('   debug', JSON.stringify({ pts, lane, now: await a.$$eval('.auto-row[data-lane="mix:volume"] .auto-point', (c) => c.map((x) => Math.round(x.getBoundingClientRect().left))), zoom: await a.evaluate(() => window.openband.useStore.getState().zoom) }));
     await a.keyboard.press('Delete');
     const after = await a.evaluate((id) => { const t = window.openband.useStore.getState().project.tracks.find((x) => x.id === id); return { vol: t.automation.find((l) => l.target.param === 'volume').points.map((p) => p.beat), regions: window.openband.useStore.getState().project.regions.length }; }, tid);
-    check(lanesOpen.join() === 'mix:volume,mix:pan' && nSel === 3 && after.vol.join() === '0,16,20' && after.regions === 1, `A opens one lane per curve (${lanesOpen.join(', ')}); a box selects 3 points and Delete removes only them (left at beats ${after.vol.join(', ')})`);
+    check(lanesOpen.join() === 'mix:volume,mix:pan' && nSel === 3 && after.vol.join() === '0,16,20' && after.regions === 1, `A opens one lane per curve (${lanesOpen.join(', ')}); a box selects ${nSel} points and Delete removes only them (left at beats ${after.vol.join(', ')})`);
     await a.click('.auto-add');
     const added = await a.$$eval('.auto-row', (r) => r.map((x) => x.dataset.lane));
     check(added.length === 3, `+ adds another lane (${added.join(', ')})`);
@@ -4011,6 +4017,80 @@ tests.issues730 = async () => {
     check(read.removed === 1 && read.kept === 1, `clear_automation from_bar/to_bar removes only the points in range (${read.removed} removed)`);
     if (process.env.E2E_SHOT) await a.screenshot({ path: process.env.E2E_SHOT.replace('.png', '-auto.png') });
     await a.close();
+
+    // #53: with the lanes open, the take being recorded grows on a new lane of its own (as well as on the track).
+    const l = await fresh();
+    const vox = await l.evaluate(async () => {
+      const { commands, useStore } = window.openband;
+      await commands.new_project({ name: 'Lanes', bpm: 120, key: 'C' });
+      const id = commands.add_track({ kind: 'audio', name: 'Vox' }).track_id;
+      useStore.getState().set({ takeLanes: { [id]: true }, zoom: 40 });
+      return id;
+    });
+    const seen = await l.evaluate(async (vox) => {
+      const { recording } = window.openband;
+      const done = recording.recordFromMic({ mode: 'audio', bars: 2, startBeat: 4, trackId: vox });
+      let onLane = 0;
+      let onTrack = 0;
+      let label = '';
+      const iv = setInterval(() => {
+        const x = document.querySelector('.lanes-body .live-take.on-lane');
+        if (x) (onLane = Math.max(onLane, x.getBoundingClientRect().width), (label = document.querySelector('.lanes-rec')?.textContent ?? ''));
+        const y = document.querySelector('.lane .live-take:not(.on-lane)');
+        if (y) onTrack = Math.max(onTrack, y.getBoundingClientRect().width);
+      }, 50);
+      await done;
+      clearInterval(iv);
+      return { onLane, onTrack, label, after: document.querySelectorAll('.lanes-body .live-take').length };
+    }, vox);
+    check(seen.onLane > 100 && seen.onTrack > 100 && /1/.test(seen.label) && seen.after === 0, `while recording with the lanes open, the take grows on a lane of its own too (#53: ${Math.round(seen.onLane)} px on "${seen.label}", ${Math.round(seen.onTrack)} px on the track)`);
+    await l.close();
+
+    // #62: a take or a slice moved past the clip's edges: the clip grows when there is sound there, not for silence.
+    const gp = await fresh();
+    const grow = await gp.evaluate(async () => {
+      const { commands, useStore, samples } = window.openband;
+      await commands.new_project({ name: 'Grow', bpm: 120, key: 'C' });
+      const id = commands.add_track({ kind: 'audio', name: 'Gtr' }).track_id;
+      const SR = 48000;
+      const wav = (sec, loudUntil) => {
+        const n = SR * sec;
+        const buf = new ArrayBuffer(44 + n * 2);
+        const v = new DataView(buf);
+        const w = (o, t) => [...t].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
+        w(0, 'RIFF'); v.setUint32(4, 36 + n * 2, true); w(8, 'WAVEfmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, SR, true); v.setUint32(28, SR * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); w(36, 'data'); v.setUint32(40, n * 2, true);
+        for (let i = 0; i < n; i++) v.setInt16(44 + i * 2, i / SR < loudUntil ? Math.round(9000 * Math.sin((2 * Math.PI * 220 * i) / SR)) : 0, true);
+        return buf;
+      };
+      const loud = await samples.importSample(wav(6, 6), 'loud.wav');
+      const tail = await samples.importSample(wav(6, 3), 'tail.wav');
+      const make = (sampleId, start) => {
+        const t1 = { id: `t1${start}`, name: 'Take 1', notes: [], audio: { sampleId, offset: 1, gain: 1 }, createdAt: 1, author: 'user' };
+        const t2 = { id: `t2${start}`, name: 'Take 2', notes: [], audio: { sampleId, offset: 1, gain: 1 }, createdAt: 2, author: 'user' };
+        const r = { id: `r${start}`, trackId: id, name: 'Gtr', start, length: 8, notes: [], audio: { ...t1.audio }, takes: [t1, t2], activeTakeId: t1.id };
+        useStore.getState().commit((d) => void d.regions.push(r));
+        return r.id;
+      };
+      const a = make(loud.id, 8);
+      const b = make(tail.id, 24);
+      const geo = (rid) => { const r = useStore.getState().project.regions.find((x) => x.id === rid); return { start: r.start, length: r.length }; };
+      // The playing take moved 2 beats later: sound past the end, so the clip grows by 2 beats.
+      const later = await commands.set_take_clip({ region_id: a, take_id: 'Take 1', shift_beats: 2 });
+      const ga = geo(a);
+      // The same on a take whose sound stops before: only silence past the end, the clip stays.
+      await commands.set_take_clip({ region_id: b, take_id: 'Take 1', shift_beats: 2 });
+      const gb = geo(b);
+      // A slice moved 2 beats earlier past the clip's start: the clip grows to the left, the slice keeps its sound.
+      await commands.comp_takes({ region_id: b, segments: [{ from_beat: 0, to_beat: 4, take_id: 't224' }, { from_beat: 4, to_beat: 8, take_id: 't124' }] });
+      const piece = await commands.set_take_clip({ region_id: b, take_id: 'Take 2', at_beat: 1, shift_beats: -2 });
+      const gp = geo(b);
+      const rb = useStore.getState().project.regions.find((x) => x.id === b);
+      return { later: !!later.region_grew, ga, gb, gp, piece: piece.slice, segs: rb.comp.segments.map((s) => `${s.from_beat}-${s.to_beat}${s.shift ? `@${s.shift}` : ''}`).join(' ') };
+    });
+    check(grow.later && grow.ga.start === 8 && grow.ga.length === 10, `the playing take moved past the clip's end with sound there: the clip grows (#62: ${grow.ga.start}/${grow.ga.length})`);
+    check(grow.gb.start === 24 && grow.gb.length === 8, `…but not for silence below −50 dB (#62: ${grow.gb.start}/${grow.gb.length})`);
+    check(grow.gp.start === 22 && grow.gp.length === 10 && /^0-4@-2/.test(grow.segs), `a slice moved before the clip's start grows it to the left, the slice keeps its audio (#62, #63: ${grow.gp.start}/${grow.gp.length}, ${grow.segs})`);
+    await gp.close();
   } finally {
     await b.close();
     srv.kill();

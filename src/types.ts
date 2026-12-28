@@ -37,7 +37,7 @@ export interface Region {
    * An audio comp (issue #35): which take plays where (beats from the region's start), and the take holding
    * their joined audio. The comp take is rebuilt whenever the segments change; the takes stay as they are.
    */
-  comp?: { takeId: string; segments: { from_beat: number; to_beat: number; take_id: string }[] };
+  comp?: { takeId: string; segments: { from_beat: number; to_beat: number; take_id: string; /** Issue #61: × the take's gain. */ gain?: number; /** Issue #63: beats the slice was moved (later > 0). */ shift?: number }[] };
   /** The contribution (ledger entry, SPEC v0.6 §6) that made this region, when an engine did. */
   contribution?: string;
   /** Made by the drummer (F24): how, so it can be regenerated with another seed. */

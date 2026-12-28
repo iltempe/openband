@@ -48,7 +48,7 @@ import type { Severity } from './types';
 import { addAudioRegion, guessDrumPads, instrumentFromSoundFont, openSoundFont, rootFor, spreadZones } from './importers';
 import { emptyProject, enterAiCommand, exitAiCommand, isAiCommand, getRegion, getTrack, makeTrack, projectEnd, useStore } from './store';
 import { engine } from './audio/engine';
-import { checkSegments, compAudioPcm, compNotes, nextTakeName, shiftedOffset, withTakes, type CompSegment, type PcmSource } from './takes';
+import { audibleSpan, checkSegments, clipSegments, compAudioPcm, compNotes, growth, movePiece, nextTakeName, segmentAt, setPieceGain, shiftSegments, shiftedOffset, withTakes, type CompSegment, type PcmSource } from './takes';
 import { needsProcessing } from './audio/processed';
 import { startABTest } from './abtest';
 import { readMeter, resetMeters } from './audio/meters';
@@ -371,7 +371,7 @@ async function beforeAfter(s: { proposal?: number; a?: string; b?: string }) {
  * Issues #45, #46: a take as a clip of its own: its clip gain and where it sits (shifted on the timeline),
  * as Cubase's events on the lanes. The comp is made from its takes, so it is rebuilt when one it plays changes.
  */
-async function setTakeClip(region_id: unknown, take_id: unknown, o: { gain_db?: unknown; gain?: unknown; shift_beats?: unknown; offset_seconds?: unknown }) {
+async function setTakeClip(region_id: unknown, take_id: unknown, o: { gain_db?: unknown; gain?: unknown; shift_beats?: unknown; offset_seconds?: unknown; at_beat?: unknown }) {
   const p = st().project;
   const r = requireRegion(p, String(region_id));
   if (!r.audio || !r.takes?.length) throw new Error('This is not an audio region with takes');
@@ -379,29 +379,133 @@ async function setTakeClip(region_id: unknown, take_id: unknown, o: { gain_db?: 
   const take = takes.find((t) => t.id === take_id || t.name.toLowerCase() === String(take_id).toLowerCase());
   if (!take?.audio) throw new Error(`Take "${take_id}" not found. Call list_takes.`);
   if (take.id === r.comp?.takeId) throw new Error('The comp is made from its takes: change the gain or place of those');
+  const spb = 60 / p.bpm;
+  const gainOf = (base: number) => (o.gain_db !== undefined && o.gain_db !== null ? (Number(o.gain_db) <= -48 ? 0 : +(10 ** (Number(o.gain_db) / 20)).toFixed(4)) : o.gain !== undefined ? Math.max(0, Number(o.gain)) : base);
+  const db = (g: number) => (g > 0 ? +(20 * Math.log10(g)).toFixed(2) : null);
+  const comped = !!r.comp && activeTakeId === r.comp.takeId;
+
+  // Issues #61, #63: one slice of the take's lane (between two cuts) as a clip of its own.
+  if (o.at_beat !== undefined && o.at_beat !== null) {
+    const at = Number(o.at_beat);
+    let segs: CompSegment[] = comped ? r.comp!.segments.map((g) => ({ ...g })) : [{ from_beat: 0, to_beat: r.length, take_id: activeTakeId }];
+    const i = segmentAt(segs, at);
+    if (i < 0) throw new Error(`No slice at beat ${at} (the region is 0–${r.length} beats)`);
+    if (o.gain_db !== undefined || o.gain !== undefined) {
+      if (segs[i].take_id !== take.id) throw new Error(`The slice at beat ${at} plays "${takes.find((t) => t.id === segs[i].take_id)?.name}": pick it for this take first (comp_takes), or give that take`);
+      const g = gainOf((segs[i].gain ?? 1) * take.audio.gain);
+      segs = setPieceGain(segs, i, take.audio.gain > 0 ? g / take.audio.gain : 1);
+    }
+    let geometry: { start: number; length: number } | undefined;
+    let next = takes;
+    let landing = at;
+    const by = o.shift_beats !== undefined ? Number(o.shift_beats) : 0;
+    if (by) {
+      segs = movePiece(segs, at, take.id, by);
+      landing = at + by;
+      const grown = await grownRegion(r, takes, segs, p.bpm);
+      segs = grown.segments;
+      next = grown.takes;
+      landing += grown.left;
+      if (grown.left || grown.right) geometry = { start: grown.start, length: grown.length };
+    }
+    // The region holds the active take's audio (withTakes reads it from there): keep it in step.
+    const active = next.find((t) => t.id === activeTakeId);
+    const built = await compAudioTakes({ ...r, takes: next, ...(active?.audio && !comped ? { audio: active.audio } : {}), ...(geometry ?? {}) }, segs, undefined, geometry);
+    const piece = segs[segmentAt(segs, Math.max(0, landing))];
+    return { region_id: r.id, take_id: take.id, name: take.name, slice: piece ? { from_beat: piece.from_beat, to_beat: piece.to_beat, shift_beats: piece.shift ?? 0, gain_db: db((piece.gain ?? 1) * take.audio.gain) } : null, comp_rebuilt: true, ...(geometry ? { region_grew: { start_bar: beatToBar(geometry.start), length_bars: geometry.length / BEATS_PER_BAR } } : {}), segments: built.segments };
+  }
+
   const audio = { ...take.audio };
-  if (o.gain_db !== undefined && o.gain_db !== null) audio.gain = Number(o.gain_db) <= -48 ? 0 : Math.min(2, +(10 ** (Number(o.gain_db) / 20)).toFixed(4));
-  else if (o.gain !== undefined) audio.gain = Math.min(2, Math.max(0, Number(o.gain)));
+  audio.gain = Math.min(2, gainOf(audio.gain));
   if (o.offset_seconds !== undefined) audio.offset = +Number(o.offset_seconds).toFixed(6);
-  if (o.shift_beats !== undefined) audio.offset = shiftedOffset(audio.offset, Number(o.shift_beats), p.bpm);
+  const by = o.shift_beats !== undefined ? Number(o.shift_beats) : 0;
+  if (by) audio.offset = shiftedOffset(audio.offset, by, p.bpm);
   if (!Number.isFinite(audio.gain) || !Number.isFinite(audio.offset)) throw new Error('Give gain_db (or gain), shift_beats or offset_seconds as numbers');
-  const next = takes.map((t) => (t.id === take.id ? { ...t, audio } : t));
-  const out = { region_id: r.id, take_id: take.id, name: take.name, gain_db: audio.gain > 0 ? +(20 * Math.log10(audio.gain)).toFixed(2) : null, offset_seconds: audio.offset };
-  const comped = r.comp && activeTakeId === r.comp.takeId && r.comp.segments.some((g) => g.take_id === take.id);
-  if (comped) {
+  let next = takes.map((t) => (t.id === take.id ? { ...t, audio } : t));
+  const out = { region_id: r.id, take_id: take.id, name: take.name, gain_db: db(audio.gain), offset_seconds: audio.offset };
+  if (comped && r.comp!.segments.some((g) => g.take_id === take.id)) {
     // One undo step: the comp is rebuilt from the changed takes and both are committed together.
     await compAudioTakes({ ...r, takes: next }, r.comp!.segments);
     return { ...out, comp_rebuilt: true };
   }
+  // Issue #62: the take that plays, moved past the clip's start or end: the clip grows to hold what is heard.
+  let geometry: { start: number; length: number; offsetDelta: number } | undefined;
+  if (by && !comped && activeTakeId === take.id) {
+    const before = by < 0 ? await audibleBeats(take, audio.offset, by, 0, p.bpm, 'first') : 0;
+    const after = by > 0 ? await audibleBeats(take, audio.offset, r.length, r.length + by, p.bpm, 'last', 0, r.length) : 0;
+    const g = growth(before, after, r.start);
+    if (g.left || g.right) {
+      geometry = { start: +(r.start - g.left).toFixed(6), length: +(r.length + g.left + g.right).toFixed(6), offsetDelta: g.left * spb };
+      next = next.map((t) => (t.audio ? { ...t, audio: { ...t.audio, offset: +(t.audio.offset - g.left * spb).toFixed(6) } } : t));
+    }
+  }
   st().commit((d) => {
     const x = d.regions.find((y) => y.id === r.id)!;
     x.takes = next;
-    if (activeTakeId === take.id) x.audio = { ...audio };
+    if (activeTakeId === take.id) x.audio = { ...next.find((t) => t.id === take.id)!.audio! };
+    if (geometry) {
+      x.start = geometry.start;
+      x.length = geometry.length;
+    }
   }, { label: 'Take clip' });
-  return out;
+  return { ...out, ...(geometry ? { offset_seconds: next.find((t) => t.id === take.id)!.audio!.offset, region_grew: { start_bar: beatToBar(geometry.start), length_bars: geometry.length / BEATS_PER_BAR } } : {}) };
 }
 
-async function compAudioTakes(r: Region, segments: CompSegment[], name?: unknown) {
+/** A take's audio, mono, for measuring (issue #62). */
+async function takePcm(take: Take): Promise<{ pcm: Float32Array; sr: number } | null> {
+  if (!take.audio) return null;
+  await ensureSamples([take.audio.sampleId]);
+  const buf = getBuffer(take.audio.sampleId);
+  if (!buf) return null;
+  const pcm = new Float32Array(buf.length);
+  for (let c = 0; c < buf.numberOfChannels; c++) {
+    const ch = buf.getChannelData(c);
+    for (let i = 0; i < pcm.length; i++) pcm[i] += ch[i] / buf.numberOfChannels;
+  }
+  return { pcm, sr: buf.sampleRate };
+}
+
+/**
+ * Issue #62: how many beats of audible sound (above −50 dBFS) a take has between region beats `from` and
+ * `to` (outside the region), measured from the region's edge: 'first' for sound before its start (from < 0),
+ * 'last' for sound past its end. `offset` is where the region starts in the take's file; `shift` moves the
+ * audio later, as a moved slice does.
+ */
+async function audibleBeats(take: Take, offset: number, from: number, to: number, bpm: number, which: 'first' | 'last', shift = 0, edge = 0): Promise<number> {
+  const a = await takePcm(take);
+  if (!a || !(to > from)) return 0;
+  const spb = 60 / bpm;
+  const idx = (t: number) => (offset + (t - shift) * spb) * a.sr;
+  const span = audibleSpan(a.pcm, idx(from), idx(to));
+  if (!span) return 0;
+  const beatOf = (i: number) => (i / a.sr - offset) / spb + shift;
+  return which === 'first' ? Math.max(0, edge - beatOf(span.first)) : Math.max(0, beatOf(span.last + 1) - edge);
+}
+
+/** Issue #62: a comp whose slices reach past the region's edges: the region grows for what is audible there. */
+async function grownRegion(r: Region, takes: Take[], segs: CompSegment[], bpm: number) {
+  const spb = 60 / bpm;
+  let before = 0;
+  let after = 0;
+  for (const g of segs) {
+    const take = takes.find((t) => t.id === g.take_id);
+    if (!take?.audio) continue;
+    if (g.from_beat < 0) before = Math.max(before, await audibleBeats(take, take.audio.offset, g.from_beat, Math.min(0, g.to_beat), bpm, 'first', g.shift ?? 0, 0));
+    if (g.to_beat > r.length) after = Math.max(after, await audibleBeats(take, take.audio.offset, Math.max(r.length, g.from_beat), g.to_beat, bpm, 'last', g.shift ?? 0, r.length));
+  }
+  const { left, right } = growth(before, after, r.start);
+  const length = +(r.length + left + right).toFixed(6);
+  return {
+    left,
+    right,
+    start: +(r.start - left).toFixed(6),
+    length,
+    takes: left ? takes.map((t) => (t.audio ? { ...t, audio: { ...t.audio, offset: +(t.audio.offset - left * spb).toFixed(6) } } : t)) : takes,
+    segments: clipSegments(shiftSegments(segs, left), length),
+  };
+}
+
+async function compAudioTakes(r: Region, segments: CompSegment[], name?: unknown, geometry?: { start: number; length: number }) {
   const p = st().project;
   const { takes } = withTakes(r, Date.now(), () => uid('take'));
   const compId = r.comp && takes.some((t) => t.id === r.comp!.takeId) ? r.comp.takeId : null;
@@ -435,6 +539,11 @@ async function compAudioTakes(r: Region, segments: CompSegment[], name?: unknown
     x.activeTakeId = comp.id;
     x.audio = { ...audio };
     x.comp = { takeId: comp.id, segments: segs.map((g) => ({ ...g })) };
+    // Issue #62: the region grew to hold audio moved past its edges.
+    if (geometry) {
+      x.start = geometry.start;
+      x.length = geometry.length;
+    }
   }, { label: 'Comp' });
   return { region_id: r.id, take_id: comp.id, name: comp.name, audio: true, segments: segs.map((g) => ({ ...g, take: sourcesOf.find((t) => t.id === g.take_id)!.name })) };
 }
@@ -1769,7 +1878,7 @@ export const commands: Record<string, (args: P) => unknown> = {
     return { region_id: r.id, take_id: comp.id, name: comp.name, notes: notes.length, segments: segs.map((s) => ({ ...s, take: takes.find((t) => t.id === s.take_id)!.name })) };
   },
 
-  set_take_clip: ({ region_id, take_id, gain_db, gain, shift_beats, offset_seconds }) => setTakeClip(region_id, take_id, { gain_db, gain, shift_beats, offset_seconds }),
+  set_take_clip: ({ region_id, take_id, gain_db, gain, shift_beats, offset_seconds, at_beat }) => setTakeClip(region_id, take_id, { gain_db, gain, shift_beats, offset_seconds, at_beat }),
 
   // ---- song code (v0.7.29): a song written as a few lines of code, live
   set_song_code: async ({ code, apply, at_next_bar }) => {

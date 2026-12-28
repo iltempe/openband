@@ -675,8 +675,13 @@ class AudioEngine {
     // One player per stretch that isn't covered by a clip on top of it (issue #11).
     for (const span of spans) {
       // Nothing before the song's start (issue #28): a clip that begins before bar 1 plays from there.
-      const from = Math.max(0, span.from);
-      const offset = base + (from - region.start) * spb;
+      let from = Math.max(0, span.from);
+      let offset = base + (from - region.start) * spb;
+      // A take moved later than its file's start (issues #46, #62): silence first, then the file from 0.
+      if (offset < 0) {
+        from += -offset / spb;
+        offset = 0;
+      }
       const duration = Math.min((span.to - from) * spb, buffer.duration - offset);
       if (!(duration > 0) || !(offset >= 0)) continue;
       const player = new Tone.Player({ url: new Tone.ToneAudioBuffer(buffer), fadeIn: 0.004, fadeOut: 0.01 });

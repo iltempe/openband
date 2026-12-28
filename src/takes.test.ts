@@ -131,3 +131,49 @@ describe('moving the comp and its takes (issues #46, #50)', () => {
     expect(shiftedOffset(0, -1, 60)).toBe(1);
   });
 });
+
+describe('lane slices as clips (issues #61, #62, #63)', () => {
+  it('moving a slice moves only it, with its audio, and leaves silence where it was', async () => {
+    const { movePiece } = await import('./takes');
+    const segs = [
+      { from_beat: 0, to_beat: 4, take_id: 'a' },
+      { from_beat: 4, to_beat: 6, take_id: 'b' },
+      { from_beat: 6, to_beat: 16, take_id: 'a' },
+    ];
+    const out = movePiece(segs, 5, 'b', 1);
+    expect(out).toEqual([
+      { from_beat: 0, to_beat: 4, take_id: 'a' },
+      { from_beat: 5, to_beat: 7, take_id: 'b', shift: 1 },
+      { from_beat: 7, to_beat: 16, take_id: 'a' },
+    ]);
+    // Moved again, the shift adds up.
+    expect(movePiece(out, 5.5, 'b', -0.5).find((s) => s.take_id === 'b')).toEqual({ from_beat: 4.5, to_beat: 6.5, take_id: 'b', shift: 0.5 });
+  });
+  it('dragging a slice on a lane that was not playing there gives it to that take', async () => {
+    const { movePiece } = await import('./takes');
+    const out = movePiece([{ from_beat: 0, to_beat: 4, take_id: 'a', gain: 2 }], 1, 'b', -1);
+    expect(out).toEqual([{ from_beat: -1, to_beat: 3, take_id: 'b', shift: -1 }]);
+  });
+  it('each slice has its own gain, and the comp audio uses it and the shift', async () => {
+    const { setPieceGain, compAudioPcm } = await import('./takes');
+    const segs = setPieceGain([{ from_beat: 0, to_beat: 1, take_id: 'a' }, { from_beat: 1, to_beat: 2, take_id: 'a' }], 1, 0.5);
+    expect(segs[1].gain).toBe(0.5);
+    expect(setPieceGain(segs, 1, 1)[1]).not.toHaveProperty('gain');
+    // A ramp as the take: sample i = i. 60 bpm, 4 Hz: one beat = 4 samples.
+    const pcm = Float32Array.from({ length: 16 }, (_, i) => i);
+    const out = compAudioPcm({ a: { pcm, sampleRate: 4, offset: 0, gain: 1 } }, [{ from_beat: 0, to_beat: 1, take_id: 'a' }, { from_beat: 2, to_beat: 3, take_id: 'a', shift: 1, gain: 0.5 }], 60, 4, 3, 0);
+    expect([...out]).toEqual([0, 1, 2, 3, 0, 0, 0, 0, 2, 2.5, 3, 3.5]);
+  });
+  it('the region grows only for audible audio, snapped outward, never before the song start', async () => {
+    const { audibleSpan, growth, clipSegments } = await import('./takes');
+    const pcm = new Float32Array(100);
+    pcm[30] = 0.001; // −60 dB: noise floor
+    pcm[40] = 0.1;
+    pcm[60] = 0.2;
+    expect(audibleSpan(pcm, 0, 100)).toEqual({ first: 40, last: 60 });
+    expect(audibleSpan(pcm, 0, 35)).toBeNull();
+    expect(growth(0.6, 0, 8)).toEqual({ left: 0.75, right: 0 });
+    expect(growth(3, 1.1, 2)).toEqual({ left: 2, right: 1.25 });
+    expect(clipSegments([{ from_beat: -1, to_beat: 2, take_id: 'a' }, { from_beat: 9, to_beat: 10, take_id: 'a' }], 8)).toEqual([{ from_beat: 0, to_beat: 2, take_id: 'a' }]);
+  });
+});
