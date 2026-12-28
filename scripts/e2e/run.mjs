@@ -4087,6 +4087,11 @@ tests.issues730 = async () => {
       const rb = useStore.getState().project.regions.find((x) => x.id === b);
       return { later: !!later.region_grew, ga, gb, gp, piece: piece.slice, segs: rb.comp.segments.map((s) => `${s.from_beat}-${s.to_beat}${s.shift ? `@${s.shift}` : ''}`).join(' ') };
     });
+    if (process.env.E2E_SHOT) {
+      await gp.evaluate(() => { const s = window.openband.useStore.getState(); const id = s.project.tracks[0].id; s.set({ takeLanes: { [id]: true }, zoom: 40, bottom: 'mixer' }); });
+      await new Promise((r) => setTimeout(r, 800));
+      await gp.screenshot({ path: process.env.E2E_SHOT.replace('.png', '-lanes.png') });
+    }
     check(grow.later && grow.ga.start === 8 && grow.ga.length === 10, `the playing take moved past the clip's end with sound there: the clip grows (#62: ${grow.ga.start}/${grow.ga.length})`);
     check(grow.gb.start === 24 && grow.gb.length === 8, `…but not for silence below −50 dB (#62: ${grow.gb.start}/${grow.gb.length})`);
     check(grow.gp.start === 22 && grow.gp.length === 10 && /^0-4@-2/.test(grow.segs), `a slice moved before the clip's start grows it to the left, the slice keeps its audio (#62, #63: ${grow.gp.start}/${grow.gp.length}, ${grow.segs})`);
