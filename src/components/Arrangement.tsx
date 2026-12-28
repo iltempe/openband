@@ -27,7 +27,8 @@ import { revealIn, usePosition } from '../hooks';
 import { commands } from '../commands';
 import * as I from './Icons';
 import { Waveform } from './Audio';
-import { AutomationLane } from './AutomationLane';
+import { AutomationLanes, setLaneKeys } from './AutomationLane';
+import { setTrackWrite, useAutoWrite, writesTrack } from '../autoWrite';
 import { StructureCorner, StructureLane } from './StructureLane';
 import { LyricsLane } from './Lyrics';
 import { handleDroppedFiles, importAudioFlow } from './ImportUI';
@@ -239,6 +240,31 @@ function ArmButton({ trackId }: { trackId: string }) {
   );
 }
 
+/**
+ * Issue #52, as in Cubase: R reads all of the track's automation (off: every lane is kept but not played),
+ * W writes the moves of its controls while the song plays (touch, or the lane's latch).
+ */
+function AutomationRW({ track }: { track: Track }) {
+  const t = useT();
+  const reads = track.automationRead !== false;
+  const writes = useAutoWrite((s) => writesTrack(s, track.id) && !!s.tracks[track.id]);
+  return (
+    <>
+      <button
+        className={`ms auto-r ${reads ? 'on' : ''}`}
+        onClick={() => void runCommand('set_automation_read', { track_id: track.id, read: !reads }, 'ui').catch((e) => useStore.getState().notify((e as Error).message))}
+        title={t('auto.trackRead')}
+        aria-pressed={reads}
+      >
+        R
+      </button>
+      <button className={`ms auto-w ${writes ? 'on' : ''}`} onClick={() => setTrackWrite(track.id, !writes)} title={t('auto.trackWrite')} aria-pressed={writes}>
+        W
+      </button>
+    </>
+  );
+}
+
 /** 🎧: hear the track's input live, through its effects (issue #58). */
 function MonitorButton({ trackId }: { trackId: string }) {
   const on = useRecSetup((s) => isMonitored(s, trackId));
@@ -356,7 +382,7 @@ const TrackRow = memo(function TrackRow({ track, regions }: { track: Track; regi
       </div>
     </div>
     <TakeLanes track={track} />
-    {laneOpen && <AutomationLane track={track} />}
+    {laneOpen && <AutomationLanes track={track} />}
     <LyricsLane track={track} />
     </>
   );
@@ -434,16 +460,15 @@ function TrackHeader({ track, selected }: { track: Track; selected: boolean }) {
         </button>
         <button
           className={`ms auto ${laneOpen ? 'on' : ''} ${hasAutomation(track) ? 'has' : ''}`}
-          onClick={() => {
-            const lanes = { ...useStore.getState().automationLanes };
-            if (lanes[track.id]) delete lanes[track.id];
-            else lanes[track.id] = track.automation?.[0] ? targetKey(track.automation[0].target) : 'mix:volume';
-            set({ automationLanes: lanes });
-          }}
+          onClick={() =>
+            // Opens a lane for each curve the track has (issue #52), or Volume when it has none.
+            setLaneKeys(track.id, laneOpen ? [] : track.automation?.some((l) => l.points.length) ? track.automation.filter((l) => l.points.length).map((l) => targetKey(l.target)) : ['mix:volume'])
+          }
           title={t('auto.toggle')}
         >
           A
         </button>
+        {(laneOpen || hasAutomation(track)) && <AutomationRW track={track} />}
         {track.kind === 'audio' && <ArmButton trackId={track.id} />}
         {track.kind === 'audio' && <MonitorButton trackId={track.id} />}
         {track.kind === 'audio' && <LanesButton track={track} />}

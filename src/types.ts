@@ -127,6 +127,8 @@ export interface Track {
   polarity?: boolean;
   /** Automation lanes (schema v3): a parameter with points follows its curve instead of its static value. */
   automation?: AutomationLane[];
+  /** Issue #52: false = none of the track's lanes is read (the R button on the track). */
+  automationRead?: false;
   /** The role in the mix, set by the user (G1): the mix pilot classifies the others itself. */
   role?: MixRole;
   /** The synth preset's parameters that differ from the preset (G5), by id (attack, cutoff, fm_index…). */
@@ -204,6 +206,8 @@ export interface AutomationLane {
   target: AutoTarget;
   /** Values in the parameter's own range (plugins: as getParameterInfo reports it). */
   points: AutoPoint[];
+  /** Issue #52: false = the curve is kept but not read (playback and exports use the static value). */
+  read?: false;
 }
 
 export interface AutoPoint {

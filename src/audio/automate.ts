@@ -1,6 +1,6 @@
 // Applying effect and plugin automation (F22), the same way live (engine) and offline (render).
 import type { Track } from '../types';
-import { lanesOf, valueAt } from '../automation';
+import { readLanes, valueAt } from '../automation';
 import type { FxChain } from './fx';
 import type { WamInstance } from './wam';
 import type { NativeEffect } from './native';
@@ -17,7 +17,7 @@ export function automatePlugin(inst: WamInstance, paramId: string, value: number
 
 /** Effect and plugin lanes of a track at `beat`, scheduled at `time`. Mix lanes are handled by the callers. */
 export function applyFxAutomation(track: Track, beat: number, time: number, fx: FxChain, instrument: { instance?: WamInstance | null; fx?: NativeEffect } | undefined, o: { plugins?: boolean } = {}) {
-  for (const lane of lanesOf(track)) {
+  for (const lane of readLanes(track)) {
     if (lane.target.kind === 'mix' || !lane.points.length) continue;
     const v = valueAt(lane.points, beat)!;
     if (lane.target.kind === 'fx') fx.setParam(lane.target.unit, lane.target.param, v, time);

@@ -1,7 +1,7 @@
 // Live audio engine: keeps a Tone.js graph in sync with the Project state.
 import * as Tone from 'tone';
 import type { AutoParam, Project, Track } from '../types';
-import { effectiveValue, hasAutomation, isAutomated, mix } from '../automation';
+import { effectiveValue, isReadAutomated, mix, readsAutomation } from '../automation';
 import { applyFxAutomation } from './automate';
 import type { WamInstance } from './wam';
 import { faderToDb, sendToDb } from '../music';
@@ -560,7 +560,7 @@ class AudioEngine {
 
   /** Volume, pan, sends and tone at a song position (automation curves or static values). */
   private applyMix(node: TrackNode, track: Track, beat: number, time?: number, onlyAutomated = false) {
-    const want = (p: AutoParam) => !onlyAutomated || isAutomated(track, mix(p));
+    const want = (p: AutoParam) => !onlyAutomated || isReadAutomated(track, mix(p));
     const v = (p: AutoParam) => effectiveValue(track, p, beat);
     const ramp = time === undefined ? 0.04 : 0.03;
     if (want('volume')) node.channel.volume.rampTo(Math.max(-100, faderToDb(v('volume'))), ramp, time);
@@ -575,7 +575,7 @@ class AudioEngine {
     if (!p) return;
     const beat = transport().getTicksAtTime(time) / transport().PPQ;
     for (const track of p.tracks) {
-      if (!hasAutomation(track)) continue;
+      if (!readsAutomation(track)) continue;
       const node = this.nodes.get(track.id);
       if (!node) continue;
       this.applyMix(node, track, beat, time, true);

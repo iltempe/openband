@@ -23,7 +23,7 @@ import { BEATS_PER_BAR, KEYS, clamp, keyInterval, normalizeKey, drumByPitch, not
 import { PRESETS, customInstruments, findInstrument } from './audio/instruments';
 import { encodeMonoWav, getBuffer, importSample, useSamples } from './audio/samples';
 import { normalizeFx } from './audio/fx';
-import { AUTO_PARAMS, FX_PARAMS, hasAutomation, isAutomated, lanesOf, mix, parseTargetKey, pointsOf, setPoints, targetKey, targetRange } from './automation';
+import { AUTO_PARAMS, FX_PARAMS, hasAutomation, isAutomated, laneReads, lanesOf, mix, parseTargetKey, pointsOf, removeRange, setPoints, setRead, targetKey, targetRange } from './automation';
 import type { Annotation, AutoTarget } from './types';
 import type { AutoParam } from './types';
 import { presetForProgram, readMidi, writeMidi, type MidiSong } from './midi';
@@ -308,6 +308,9 @@ function summarize(p: Project, includeNotes = false) {
                 .filter((l) => l.points.length)
                 .map((l) => [l.target.kind === 'mix' ? l.target.param : targetKey(l.target), l.points.map((pt) => ({ bar: +beatToBar(pt.beat).toFixed(4), value: +pt.value.toFixed(4) }))]),
             ),
+            // Issue #52: curves kept but not read.
+            ...(t.automationRead === false ? { automation_read: false } : {}),
+            ...(lanesOf(t).some((l) => l.read === false) ? { automation_not_read: lanesOf(t).filter((l) => l.read === false).map((l) => (l.target.kind === 'mix' ? l.target.param : targetKey(l.target))) } : {}),
           }
         : {}),
       regions: p.regions
@@ -665,15 +668,37 @@ export const commands: Record<string, (args: P) => unknown> = {
     return { track_id: t.id, target: targetKey(tg), points: pointsOf(getTrack(st().project, t.id)!, tg)?.length ?? 0, range };
   },
 
-  clear_automation: ({ track_id, param, target }) => {
+  clear_automation: ({ track_id, param, target, from_bar, to_bar }) => {
     const t = requireTrack(st().project, track_id);
     const tg = param || target ? resolveTarget(t, param, target) : null;
+    // Issue #52: only between two bars (a verse, a drop), the rest of the curve stays.
+    const ranged = from_bar !== undefined || to_bar !== undefined;
+    const from = from_bar !== undefined ? barToBeat(Number(from_bar)) : 0;
+    const to = to_bar !== undefined ? barToBeat(Number(to_bar)) : Infinity;
+    if (ranged && !(to > from)) throw new Error('to_bar must be after from_bar');
+    let removed = 0;
     st().commit((d) => {
       const tr = d.tracks.find((x) => x.id === t.id)!;
-      if (tg) setPoints(tr, tg, []);
-      else delete tr.automation;
+      for (const l of tg ? lanesOf(tr).filter((x) => targetKey(x.target) === targetKey(tg)) : [...lanesOf(tr)]) {
+        const kept = ranged ? removeRange(l.points, from, to - 1e-6) : [];
+        removed += l.points.length - kept.length;
+        setPoints(tr, l.target, kept);
+      }
     });
-    return { track_id: t.id, cleared: tg ? targetKey(tg) : 'all' };
+    return { track_id: t.id, cleared: tg ? targetKey(tg) : 'all', removed_points: removed, ...(ranged ? { from_bar: from_bar ?? 1, ...(to_bar !== undefined ? { to_bar } : {}) } : {}) };
+  },
+
+  set_automation_read: ({ track_id, param, target, read }) => {
+    const t = requireTrack(st().project, track_id);
+    const tg = param || target ? resolveTarget(t, param, target) : null;
+    if (tg && !pointsOf(t, tg)?.length) throw new Error(`No automation for ${targetKey(tg)} on this track`);
+    st().commit((d) => setRead(d.tracks.find((x) => x.id === t.id)!, tg, read !== false), { label: read === false ? 'Automation off' : 'Automation on' });
+    const tr = getTrack(st().project, t.id)!;
+    return {
+      track_id: t.id,
+      track_reads: tr.automationRead !== false,
+      lanes: lanesOf(tr).map((l) => ({ target: l.target.kind === 'mix' ? l.target.param : targetKey(l.target), read: laneReads(tr, l.target) && tr.automationRead !== false })),
+    };
   },
 
   list_automatable: async ({ track_id }) => {

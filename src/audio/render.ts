@@ -14,7 +14,7 @@ import { MasterChainNode, limiterLatency } from './master';
 import { MAX_PDC_SECONDS, OFFLINE_BLOCKS, desktopNative, type NativeEffect } from './native';
 import { usesFrozen } from './freeze';
 import { getBuffer } from './samples';
-import { effectiveValue, hasAutomation, isAutomated, mix, valueAt } from '../automation';
+import { effectiveValue, isReadAutomated, mix, readLanes, readsAutomation, valueAt } from '../automation';
 import { applyFxAutomation, automatePlugin } from './automate';
 import type { WamInstance } from './wam';
 
@@ -134,7 +134,7 @@ async function renderUncached(p: Project, o: RenderOptions): Promise<AudioBuffer
   // plugins to load before rendering.
   // Automated plugins get a short lead-in, trimmed afterwards: they start from their saved state and
   // glide to the automated value, and some need a moment to start listening.
-  const preRoll = p.tracks.some((t) => included(t.id, t.mute, t.solo) && (t.automation ?? []).some((l) => l.target.kind === 'plugin' && l.points.length)) ? 0.5 : 0;
+  const preRoll = p.tracks.some((t) => included(t.id, t.mute, t.solo) && readLanes(t).some((l) => l.target.kind === 'plugin')) ? 0.5 : 0;
   // The master chain's limiter delays everything by a few ms: render that much longer and trim it.
   const chainSpec = o.includeMaster === false ? null : o.masterChain !== undefined ? o.masterChain : (p.master ?? null);
   const latencyMax = chainSpec?.on && chainSpec.limiter.on ? limiterLatency(sampleRate) : 0;
@@ -212,7 +212,7 @@ async function renderUncached(p: Project, o: RenderOptions): Promise<AudioBuffer
       // Where native plugins can't run, the track plays its render cache: effects already in it.
       const frozen = usesFrozen(p, track, { desktop: !!desktopNative(), failed: () => false }) && track.frozen && getBuffer(track.frozen.sampleId);
       fx.update(frozen ? undefined : bypass?.trackId === track.id ? bypassed(track.fx, bypass.slotId) : track.fx);
-      for (const lane of track.automation ?? []) {
+      for (const lane of readLanes(track)) {
         const tg = lane.target;
         if (tg.kind !== 'plugin' || !lane.points.length) continue;
         pluginLanes.push({ points: lane.points, paramId: tg.paramId, instance: () => (tg.slotId === null ? (inst as { instance?: WamInstance | null }).instance ?? null : fx.plugin(tg.slotId)) });
@@ -246,8 +246,8 @@ async function renderUncached(p: Project, o: RenderOptions): Promise<AudioBuffer
       }
       ch.connect(revSend);
       ch.connect(delSend);
-      if (hasAutomation(track)) {
-        const on = (p: 'volume' | 'pan' | 'tone' | 'reverb' | 'echo') => isAutomated(track, mix(p));
+      if (readsAutomation(track)) {
+        const on = (p: 'volume' | 'pan' | 'tone' | 'reverb' | 'echo') => isReadAutomated(track, mix(p));
         transport.scheduleRepeat((time) => {
           const beat = transport.getTicksAtTime(time) / PPQ;
           const v = (p: 'volume' | 'pan' | 'tone' | 'reverb' | 'echo') => effectiveValue(track, p, beat);

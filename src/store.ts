@@ -73,8 +73,8 @@ interface State {
   zoom: number;
   /** Plugin GUI window: the track and effect slot (null = the track's plugin instrument). */
   pluginWindow: { trackId: string; slotId: string | null } | null;
-  /** Open automation lanes: track id → target key shown ("mix:volume", "fx:eq.midFreq"…). */
-  automationLanes: Record<string, string>;
+  /** Track id → the automation lanes shown under it, by target key (issue #52: several per track). */
+  automationLanes: Record<string, string[]>;
   /** Audio tracks with their take lanes open (issue #35). */
   takeLanes: Record<string, boolean>;
 

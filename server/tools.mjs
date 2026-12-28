@@ -173,10 +173,19 @@ tool(
   },
 );
 
-tool('clear_automation', 'Remove the automation curve of one parameter or target (or all of them) from a track, returning to the static value.', {
+tool('clear_automation', 'Remove the automation curve of one parameter or target (or all of them) from a track, returning to the static value. With from_bar / to_bar (to_bar exclusive) only the points in that range go (e.g. clear the automation of the second verse) and the rest of the curve stays.', {
   track_id: z.string(),
   param: z.enum(['volume', 'pan', 'tone', 'reverb', 'echo']).optional(),
   target: AutoTargetArg.optional(),
+  from_bar: z.number().min(1).optional(),
+  to_bar: z.number().min(1).optional(),
+});
+
+tool('set_automation_read', 'Turn reading of automation off or on without deleting it (the R of a DAW): for one parameter or target, or with neither for all of the track\'s lanes at once. Off: playback and exports use the static value and the curve is kept for later.', {
+  track_id: z.string(),
+  param: z.enum(['volume', 'pan', 'tone', 'reverb', 'echo']).optional(),
+  target: AutoTargetArg.optional(),
+  read: z.boolean(),
 });
 
 tool('list_automatable', 'Everything on a track that can be automated: the mix, the built-in effects (with ranges and units) and the parameters of its loaded plugins, marking those that already have a curve. Use the targets with set_automation.', { track_id: z.string() }, readOnly);
@@ -1119,7 +1128,7 @@ export const CAPABILITY = ['create', 'transform', 'separate', 'sing', 'suggest_c
 export const TOOLSETS = {
   editing: { description: 'Detailed note and region editing: transpose, quantize, update notes, drum patterns and chord progressions written out, the drummer, loop and metronome, the editor', tools: ['rename_project', 'set_master_volume', 'update_notes', 'transpose_region', 'quantize_region', 'quantize_track', 'add_drum_pattern', 'add_chord_progression', 'set_loop', 'set_metronome', 'open_editor', 'split_region', 'detect_tempo', 'add_drummer', 'regenerate_drummer'] },
   structure: { description: 'Sections (add, move, duplicate with ripple), automatic sections, the energy curve and transitions', tools: ['add_section', 'update_section', 'delete_section', 'move_section', 'duplicate_section', 'auto_sections', 'set_energy_curve', 'get_energy', 'add_transition'] },
-  mix: { description: 'Effects per track, master chain, the mix pilot\'s knob, automation, meters and listening (analyze_mix, spectrogram), reference tracks', tools: ['set_track_effects', 'set_master_chain', 'set_pilot_amount', 'fix_pilot', 'set_track_role', 'set_automation', 'clear_automation', 'list_automatable', 'get_meters', 'set_monitoring', 'level_match', 'analyze_mix', 'render_spectrogram', 'import_reference', 'compare_to_reference', 'clear_reference'] },
+  mix: { description: 'Effects per track, master chain, the mix pilot\'s knob, automation, meters and listening (analyze_mix, spectrogram), reference tracks', tools: ['set_track_effects', 'set_master_chain', 'set_pilot_amount', 'fix_pilot', 'set_track_role', 'set_automation', 'clear_automation', 'set_automation_read', 'list_automatable', 'get_meters', 'set_monitoring', 'level_match', 'analyze_mix', 'render_spectrogram', 'import_reference', 'compare_to_reference', 'clear_reference'] },
   analysis: { description: 'Harmony and key analysis, the song linter and its fixes', tools: ['analyze_harmony', 'detect_key', 'lint_project', 'apply_fix', 'ignore_issue'] },
   recording: { description: 'Recording audio and MIDI, punch-in, takes and comping, blind A/B tests, flub marks', tools: ['record_audio', 'arm_track', 'set_track_midi_input', 'map_midi_channels', 'set_punch', 'audio_to_midi', 'add_take', 'list_takes', 'set_active_take', 'delete_take', 'comp_takes', 'set_take_clip', 'start_ab_test', 'add_flub', 'list_flubs', 'resolve_flub', 'delete_flub', 'replace_with_best_take', 'set_voice_control', 'start_session', 'stop_session', 'get_session'] },
   cassette: { description: 'Cassettes: tapes to give to people, encrypted, with their own player', tools: ['create_cassette', 'list_cassettes', 'new_edition', 'deliver_cassette', 'retire_cassette', 'list_returns', 'apply_overdub', 'prepare_parts', 'export_parts_pack', 'export_jcard', 'export_tape', 'import_return'] },

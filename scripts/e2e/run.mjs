@@ -3968,6 +3968,49 @@ tests.issues730 = async () => {
     }, rid);
     check(mcp.removed === 4 && mcp.kept === 1, `remove_notes with a pitch box removes only the notes inside (${mcp.removed} removed, ${mcp.kept} kept)`);
     await q.close();
+
+    // #52: a box over automation points selects them, Delete removes them; a second lane; reading off.
+    const a = await fresh();
+    const tid = await a.evaluate(async () => {
+      const { commands, useStore } = window.openband;
+      await commands.new_project({ name: 'Auto', bpm: 120, key: 'C' });
+      const id = commands.add_track({ kind: 'instrument', instrument: 'chip', name: 'Lead' }).track_id;
+      commands.add_region({ track_id: id, start_bar: 1, length_bars: 8, notes: [{ pitch: 'C4', start: 0, duration: 32 }] });
+      await commands.set_automation({ track_id: id, param: 'volume', points: [1, 2, 3, 4, 5, 6].map((bar, i) => ({ bar, value: i % 2 ? 1.2 : 0.3 })) });
+      await commands.set_automation({ track_id: id, param: 'pan', points: [{ bar: 1, value: -1 }, { bar: 5, value: 1 }] });
+      useStore.getState().set({ zoom: 30 });
+      return id;
+    });
+    await a.click('.track-header .ms.auto');
+    await a.waitForSelector('.auto-row[data-lane="mix:volume"] .auto-point');
+    const lanesOpen = await a.$$eval('.auto-row', (r) => r.map((x) => x.dataset.lane));
+    const pts = await a.$$eval('.auto-row[data-lane="mix:volume"] .auto-point', (c) => c.map((x) => { const r = x.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; }));
+    const lane = await a.$eval('.auto-row[data-lane="mix:volume"] .auto-svg', (x) => { const r = x.getBoundingClientRect(); return { top: r.top, bottom: r.bottom }; });
+    // A box from just before point 2 to just after point 4, the whole height of the lane.
+    await a.mouse.move(pts[1].x - 8, lane.top + 2);
+    await a.mouse.down();
+    await a.mouse.move(pts[3].x + 8, lane.bottom - 2, { steps: 8 });
+    await a.mouse.up();
+    const nSel = await a.$$eval('.auto-row[data-lane="mix:volume"] .auto-point.selected', (c) => c.length);
+    await a.keyboard.press('Delete');
+    const after = await a.evaluate((id) => { const t = window.openband.useStore.getState().project.tracks.find((x) => x.id === id); return { vol: t.automation.find((l) => l.target.param === 'volume').points.map((p) => p.beat), regions: window.openband.useStore.getState().project.regions.length }; }, tid);
+    check(lanesOpen.join() === 'mix:volume,mix:pan' && nSel === 3 && after.vol.join() === '0,16,20' && after.regions === 1, `A opens one lane per curve (${lanesOpen.join(', ')}); a box selects 3 points and Delete removes only them (left at beats ${after.vol.join(', ')})`);
+    await a.click('.auto-add');
+    const added = await a.$$eval('.auto-row', (r) => r.map((x) => x.dataset.lane));
+    check(added.length === 3, `+ adds another lane (${added.join(', ')})`);
+    const read = await a.evaluate(async (id) => {
+      const { commands, useStore } = window.openband;
+      const r1 = commands.set_automation_read({ track_id: id, param: 'volume', read: false });
+      const r2 = commands.set_automation_read({ track_id: id, read: false });
+      const r3 = await commands.clear_automation({ track_id: id, param: 'pan', from_bar: 4, to_bar: 6 });
+      return { lane: r1.lanes.find((l) => l.target === 'volume').read, pan: r1.lanes.find((l) => l.target === 'pan').read, track: r2.track_reads, removed: r3.removed_points, kept: useStore.getState().project.tracks.find((x) => x.id === id).automation.find((l) => l.target.param === 'pan').points.length };
+    }, tid);
+    await new Promise((r) => setTimeout(r, 200));
+    const rOff = await a.$eval('.track-header .ms.auto-r', (b) => !b.classList.contains('on'));
+    check(read.lane === false && read.pan === true && read.track === false && rOff, 'set_automation_read turns one lane off, then the whole track (R on the track goes off)');
+    check(read.removed === 1 && read.kept === 1, `clear_automation from_bar/to_bar removes only the points in range (${read.removed} removed)`);
+    if (process.env.E2E_SHOT) await a.screenshot({ path: process.env.E2E_SHOT.replace('.png', '-auto.png') });
+    await a.close();
   } finally {
     await b.close();
     srv.kill();

@@ -154,3 +154,41 @@ describe('set_automation targets and live writing', () => {
     expect(nat).toEqual([[7, 2550, 1.5], [2, 0.5, 1.5]]);
   });
 });
+
+describe('automation lanes, issue #52', () => {
+  const pts = [
+    { beat: 0, value: 0.2 },
+    { beat: 4, value: 0.8 },
+    { beat: 8, value: 0.4 },
+    { beat: 12, value: 0.9 },
+  ];
+  it('a box selects the points inside it, drawn either way', async () => {
+    const { pointsInBox } = await import('./automation');
+    expect(pointsInBox(pts, { fromBeat: 3, toBeat: 9, low: 0, high: 1 })).toEqual([1, 2]);
+    expect(pointsInBox(pts, { fromBeat: 9, toBeat: 3, low: 0.5, high: 0.3 })).toEqual([2]);
+  });
+  it('clearing a range keeps the curve outside it', async () => {
+    const { removeRange } = await import('./automation');
+    expect(removeRange(pts, 4, 8).map((p) => p.beat)).toEqual([0, 12]);
+  });
+  it('a click adds a point only on the line', async () => {
+    const { nearCurve } = await import('./automation');
+    expect(nearCurve(pts, 0.5, 2, 0.5, 0.05)).toBe(true);
+    expect(nearCurve(pts, 0.5, 2, 0.9, 0.05)).toBe(false);
+  });
+  it('a lane or a whole track can stop being read; the curve stays', async () => {
+    const { effectiveValue, readsAutomation, setRead, pointsOf, mix } = await import('./automation');
+    const t = { volume: 0.8, pan: 0, cutoff: 1, reverb: 0, delay: 0, automation: [{ target: mix('volume'), points: [{ beat: 0, value: 0.1 }] }, { target: mix('pan'), points: [{ beat: 0, value: -1 }] }] } as never;
+    expect(effectiveValue(t, 'volume', 1)).toBe(0.1);
+    setRead(t, mix('volume'), false);
+    expect(effectiveValue(t, 'volume', 1)).toBe(0.8);
+    expect(effectiveValue(t, 'pan', 1)).toBe(-1);
+    expect(pointsOf(t, mix('volume'))).toHaveLength(1);
+    setRead(t, null, false);
+    expect(readsAutomation(t)).toBe(false);
+    expect(effectiveValue(t, 'pan', 1)).toBe(0);
+    setRead(t, null, true);
+    setRead(t, mix('volume'), true);
+    expect(effectiveValue(t, 'volume', 1)).toBe(0.1);
+  });
+});

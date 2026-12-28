@@ -104,11 +104,55 @@ export function valueAt(points: AutoPoint[] | undefined, beat: number): number |
   return points[points.length - 1].value;
 }
 
-/** Value of a mix parameter at a song position: the curve if there is one, otherwise the static value. */
-export const effectiveValue = (t: Track, param: AutoParam, beat: number) => valueAt(pointsOf(t, mix(param)), beat) ?? autoParam(param).base(t);
+// Issue #52: reading can be turned off per lane (read: false) or for the whole track (automationRead: false).
+// The curves stay; playback and exports read only what is on.
+
+/** The lanes playback and exports read: with points, read on, on a track whose reading is on. */
+export const readLanes = (t: Track): AutomationLane[] => (t.automationRead === false ? [] : lanesOf(t).filter((l) => l.read !== false && l.points.length > 0));
+/** A target's points if they are read now. */
+export const readPointsOf = (t: Track, target: AutoTarget): AutoPoint[] | undefined => readLanes(t).find((l) => sameTarget(l.target, target))?.points;
+/** Whether playback reads any automation on the track. */
+export const readsAutomation = (t: Track) => readLanes(t).length > 0;
+/** Whether a target's lane is read (a lane with no curve yet counts as read). */
+export const laneReads = (t: Track, target: AutoTarget) => lanesOf(t).find((l) => sameTarget(l.target, target))?.read !== false;
+
+/** Turn reading of one lane (or, with no target, the whole track) on or off. */
+export function setRead(t: Track, target: AutoTarget | null, on: boolean) {
+  if (!target) {
+    if (on) delete t.automationRead;
+    else t.automationRead = false;
+    return;
+  }
+  const lane = lanesOf(t).find((l) => sameTarget(l.target, target));
+  if (!lane) return;
+  if (on) delete lane.read;
+  else lane.read = false;
+}
+
+/** Value of a mix parameter at a song position: the curve if it is read, otherwise the static value. */
+export const effectiveValue = (t: Track, param: AutoParam, beat: number) => valueAt(readPointsOf(t, mix(param)), beat) ?? autoParam(param).base(t);
 
 export const hasAutomation = (t: Track) => lanesOf(t).some((l) => l.points.length > 0);
 export const isAutomated = (t: Track, target: AutoTarget) => !!pointsOf(t, target)?.length;
+/** Whether playback follows a curve for this target now. */
+export const isReadAutomated = (t: Track, target: AutoTarget) => !!readPointsOf(t, target)?.length;
+
+/** Issue #52: the indexes of the points inside a box (beats and values, either way round). */
+export function pointsInBox(points: AutoPoint[], box: { fromBeat: number; toBeat: number; low: number; high: number }): number[] {
+  const a = Math.min(box.fromBeat, box.toBeat);
+  const b = Math.max(box.fromBeat, box.toBeat);
+  const lo = Math.min(box.low, box.high);
+  const hi = Math.max(box.low, box.high);
+  return points.flatMap((p, i) => (p.beat >= a - 1e-9 && p.beat <= b + 1e-9 && p.value >= lo - 1e-9 && p.value <= hi + 1e-9 ? [i] : []));
+}
+
+/** The points left after removing those between two beats (both included): clearing a verse, a drop… */
+export const removeRange = (points: AutoPoint[], from: number, to: number): AutoPoint[] => points.filter((p) => p.beat < Math.min(from, to) - 1e-9 || p.beat > Math.max(from, to) + 1e-9);
+
+/** Whether a click at (beat, value) is on the curve: within `tolerance` of its value there (in value units). */
+export function nearCurve(points: AutoPoint[], base: number, beat: number, value: number, tolerance: number): boolean {
+  return Math.abs((valueAt(points, beat) ?? base) - value) <= tolerance;
+}
 
 export const sortPoints = (points: AutoPoint[]) => points.sort((a, b) => a.beat - b.beat);
 

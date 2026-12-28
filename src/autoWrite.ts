@@ -12,8 +12,26 @@ import { AUTO_PARAMS, FX_PARAMS, mix, pointsOf, setPoints, targetKey, touchRelea
 import { normalizeFx } from './audio/fx';
 import { nativeHooks } from './audio/native';
 
-export const useAutoWrite = create<{ mode: WriteMode }>(() => ({ mode: 'off' }));
+/**
+ * mode: how controls write (off, touch, latch). tracks (issue #52, the W button on a track): when some
+ * tracks have W on, only they write; with none, the mode applies to every track, as before.
+ */
+export const useAutoWrite = create<{ mode: WriteMode; tracks: Record<string, true> }>(() => ({ mode: 'off', tracks: {} }));
 export const setWriteMode = (mode: WriteMode) => useAutoWrite.setState({ mode });
+
+/** W on a track: its moves are written (the mode goes to touch if it was off). */
+export function setTrackWrite(trackId: string, on: boolean) {
+  const s = useAutoWrite.getState();
+  const tracks = { ...s.tracks };
+  if (on) tracks[trackId] = true;
+  else delete tracks[trackId];
+  useAutoWrite.setState({ tracks, mode: on && s.mode === 'off' ? 'touch' : s.mode });
+}
+
+/** Whether moves on this track are written now. */
+export function writesTrack(s: { mode: WriteMode; tracks: Record<string, true> }, trackId: string) {
+  return s.mode !== 'off' && (!Object.keys(s.tracks).length || !!s.tracks[trackId]);
+}
 
 interface Touch {
   trackId: string;
@@ -51,9 +69,10 @@ function onChange(s: { project: Project; isPlaying: boolean }, prev: { project: 
   if (mode === 'off' || !s.isPlaying || isAiCommand()) return;
   const at = engine.heardPosition;
   const changes: { touch: Touch; value: number }[] = [];
+  const w = useAutoWrite.getState();
   for (const t of s.project.tracks) {
     const before = prev.project.tracks.find((x) => x.id === t.id);
-    if (!before) continue;
+    if (!before || !writesTrack(w, t.id)) continue;
     const old = new Map(controls(before).map(([tg, v]) => [targetKey(tg), v]));
     for (const [tg, v] of controls(t)) {
       const key = `${t.id}|${targetKey(tg)}`;
@@ -109,8 +128,7 @@ export function pluginMoved(trackId: string, slotId: string | null, paramId: str
   const target: AutoTarget = { kind: 'plugin', slotId, paramId };
   const key = `${trackId}|${targetKey(target)}`;
   if (gesture === false) return release(key);
-  const mode = useAutoWrite.getState().mode;
-  if (mode === 'off' || !engine.playing) return;
+  if (!writesTrack(useAutoWrite.getState(), trackId) || !engine.playing) return;
   const at = engine.heardPosition;
   let x = touches.get(key);
   if (!x) {
