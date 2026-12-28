@@ -290,6 +290,12 @@ input[type='range']::-moz-range-thumb {
   color: var(--accent-2);
   background: rgba(60, 200, 255, 0.12);
 }
+/* Issue #55: "return to start on stop" shows when it is on, like the cycle and the metronome. */
+.t-return.on {
+  color: #0b1a10;
+  background: var(--ok, #4ade80);
+  box-shadow: 0 0 12px rgba(74, 222, 128, 0.45);
+}
 @keyframes pulse {
   to {
     box-shadow: 0 0 4px rgba(255, 77, 94, 0.3);
