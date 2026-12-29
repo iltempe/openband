@@ -223,9 +223,11 @@ function PianoRoll({ region, track }: { region: Region; track: Track }) {
       setBox(last);
       set({ selectedNoteIds: boxSelection(add ? before : [], pick(last), add) });
     };
-    const up = () => {
+    // The box where the pointer is let go (the browser may coalesce the last move into the release).
+    const up = (ev: PointerEvent) => {
       window.removeEventListener('pointermove', move);
       window.removeEventListener('pointerup', up);
+      if (ev.clientX - rect.left !== x0 || ev.clientY - rect.top !== y0) move(ev);
       setBox(null);
     };
     window.addEventListener('pointermove', move);

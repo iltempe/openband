@@ -179,9 +179,11 @@ export function AutomationLane({ track, index, laneKey, last }: { track: Track; 
       const inside = pointsInBox(points, { fromBeat: b.x0 / zoom, toBeat: b.x1 / zoom, low: vOf(Math.max(b.y0, b.y1)), high: vOf(Math.min(b.y0, b.y1)) });
       setSelected([...new Set([...before, ...inside])]);
     };
-    const up = () => {
+    // The box where the pointer is let go (the browser may coalesce the last move into the release).
+    const up = (ev: PointerEvent) => {
       window.removeEventListener('pointermove', move);
       window.removeEventListener('pointerup', up);
+      if (ev.clientX !== e.clientX || ev.clientY !== e.clientY) move(ev);
       setBox(null);
     };
     window.addEventListener('pointermove', move);
